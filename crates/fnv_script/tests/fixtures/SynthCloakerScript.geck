@@ -1,0 +1,72 @@
+scn SynthCloakerScript
+
+; Converter test script: a creature that cloaks while idle and decloaks when
+; it fights or dies. The Ref variables are declared inside GameMode.
+
+short firstPass
+short inCombat
+short noisePlayed
+float effectTimer
+
+int Cloaked		; 1 while the cloak spell is applied, so it is never removed twice
+
+begin onLoad
+	ModActorValue sneak 100
+
+	if Cloaked == 0
+		addspell SynthCloakSpell
+		set Cloaked to 1
+	endif
+
+	set noisePlayed to 0
+	set effectTimer to 0
+end
+
+begin OnSTARTCombat
+	set inCombat to 1
+end
+
+begin OnCombatEND
+	set inCombat to 0
+end
+
+begin OnDeath
+	set inCombat to 0
+
+	if Cloaked == 1
+		RemoveSpell SynthCloakSpell
+		set Cloaked to 0
+	endif
+end
+
+begin GameMode
+	ref selfRef
+	set selfRef to this
+
+	if (GetDead == 1) && (firstPass == 0) && Cloaked == 1
+		RemoveSpell SynthCloakSpell
+		set Cloaked to 0
+		set firstPass to 1
+	endif
+
+	if inCombat == 1
+		ref foeRef
+		set foeRef to selfRef.GetCombatTarget
+	else
+		if selfRef.GetDead == 0 && Cloaked == 0
+			addspell SynthCloakSpell
+			set Cloaked to 1
+			set noisePlayed to 0
+		endif
+	endif
+
+	if GetAnimAction == 2 && Cloaked == 1
+		RemoveSpell SynthCloakSpell
+		set Cloaked to 0
+		PMS SynthCloakFXShader 1
+		if noisePlayed == 0
+			selfRef.PlaySound3D SynthCloakSound
+			set noisePlayed to 1
+		endif
+	endif
+end

@@ -1,0 +1,39 @@
+# event block id	name	params (Geck.exe event block table; 0D is xNVSE's Function block)
+00	GameMode	
+01	MenuMode	1?
+02	OnActivate	6?
+03	OnAdd	26?
+04	OnEquip	26?
+05	OnUnequip	26?
+06	OnDrop	26?
+07	SayToDone	13?
+08	OnHit	6?
+09	OnHitWith	50?
+0A	OnDeath	6?
+0B	OnMurder	6?
+0C	OnCombatEnd	
+0D	Function	
+0E	Unused2	
+0F	OnPackageStart	29
+10	OnPackageDone	29
+11	ScriptEffectStart	
+12	ScriptEffectFinish	
+13	ScriptEffectUpdate	
+14	OnPackageChange	29
+15	OnLoad	
+16	OnMagicEffectHit	31?
+17	OnSell	6?
+18	OnTrigger	4?
+19	OnStartCombat	6?
+1A	OnTriggerEnter	4?
+1B	OnTriggerLeave	4?
+1C	OnActorEquip	21
+1D	OnActorUnequip	21
+1E	OnReset	
+1F	OnOpen	
+20	OnClose	
+21	OnGrab	
+22	OnRelease	
+23	OnDestructionStageChange	1?
+24	OnFire	
+25	OnNPCActivate	

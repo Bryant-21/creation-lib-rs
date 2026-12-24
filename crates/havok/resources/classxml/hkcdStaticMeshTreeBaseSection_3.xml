@@ -1,0 +1,21 @@
+<struct name='hkcdStaticMeshTreeBaseSection' version='3' signature='0xfd01ccd8' parent='hkcdStaticTreeTreehkcdStaticTreeDynamicStorage4'>
+	<enums>
+		<enum name='Flags' flags='00000000'>
+			<enumitem name='SF_REQUIRE_TREE' value='1'/>
+		</enum>
+	</enums>
+	<members>
+		<member name='codecParms' offset='48' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='6' flags='FLAGS_NONE'/>
+		<member name='firstPackedVertex' offset='72' vtype='TYPE_UINT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='sharedVertices' ctype='hkcdStaticMeshTreeBaseSectionSharedVertices' offset='76' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='primitives' ctype='hkcdStaticMeshTreeBaseSectionPrimitives' offset='80' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='dataRuns' ctype='hkcdStaticMeshTreeBaseSectionDataRuns' offset='84' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='numPackedVertices' offset='88' vtype='TYPE_UINT8' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='numSharedIndices' offset='89' vtype='TYPE_UINT8' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='leafIndex' offset='90' vtype='TYPE_UINT16' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='page' offset='92' vtype='TYPE_UINT8' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='flags' offset='93' vtype='TYPE_UINT8' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='layerData' offset='94' vtype='TYPE_UINT8' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='unusedData' offset='95' vtype='TYPE_UINT8' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</struct>

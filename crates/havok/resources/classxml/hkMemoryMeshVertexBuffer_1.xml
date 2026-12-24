@@ -1,0 +1,12 @@
+<class name='hkMemoryMeshVertexBuffer' version='1' signature='0x517586f7' parent='hkMeshVertexBuffer'>
+	<members>
+		<member name='format' ctype='hkVertexFormat' offset='16' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='elementOffsets' offset='276' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='32' flags='FLAGS_NONE'/>
+		<member name='memory' offset='408' vtype='TYPE_ARRAY' vsubtype='TYPE_UINT8' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='vertexStride' offset='424' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='locked' offset='428' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='numVertices' offset='432' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='isBigEndian' offset='436' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='isSharable' offset='437' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

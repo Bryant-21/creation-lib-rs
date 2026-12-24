@@ -1,0 +1,15 @@
+[package]
+name = "fbx_native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "fbx_native"
+
+[dependencies]
+source_vfs = { path = "../source_vfs" }
+fbxcel = { version = "0.9", features = ["tree", "writer"] }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

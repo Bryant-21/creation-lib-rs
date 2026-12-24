@@ -1,0 +1,22 @@
+[package]
+name = "papyrus_core"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "papyrus_core"
+
+[dependencies]
+source_vfs = { path = "../source_vfs" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order"] }
+# Rope buffer for incremental document edits in `session.rs`. Local because
+# only papyrus_core needs it.
+ropey = "1.6"
+unicode-casefold = "0.2"
+flate2 = "1.1.9"
+sha2 = "0.10"
+tar = "0.4"
+
+[dev-dependencies]
+tempfile = { workspace = true }

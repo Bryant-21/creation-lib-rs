@@ -1,0 +1,7 @@
+<struct name='BSIStateManagerModifierBSiStateData' version='0' signature='0x6b8a15fc'>
+	<members>
+		<member name='pStateMachine' ctype='hkbGenerator' offset='0' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='StateID' offset='8' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='iStateToSetAs' offset='12' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</struct>

@@ -1,0 +1,7 @@
+<struct name='hkbClipGeneratorEcho' version='0' signature='0x750edf40'>
+	<members>
+		<member name='offsetLocalTime' offset='0' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='ALIGN_16'/>
+		<member name='weight' offset='4' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='dwdt' offset='8' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</struct>

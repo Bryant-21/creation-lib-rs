@@ -1,0 +1,7 @@
+<class name='hkbComputeRotationFromAxisAngleModifier' version='0' signature='0xfe285fd9' parent='hkbModifier'>
+	<members>
+		<member name='rotationOut' offset='96' vtype='TYPE_QUATERNION' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='axis' offset='112' vtype='TYPE_VECTOR4' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='angleDegrees' offset='128' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

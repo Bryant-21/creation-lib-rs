@@ -1,0 +1,15 @@
+[package]
+name = "regen_core"
+version = "0.1.0"
+edition = "2024"
+description = "The regen stage graph (Stage, declared inputs and resources, the scheduler, typed events and errors) and the asset job core: jobs, the memory budget, the sink and the GPU service."
+
+[dependencies]
+source_vfs = { path = "../source_vfs" }
+blake3 = { version = "1", features = ["mmap"] }
+crossbeam-channel = "0.5"
+mk_core = { path = "../mk_core" }
+rayon = "1"
+sysinfo = "0.39"
+thiserror = { workspace = true }
+tempfile = { workspace = true }

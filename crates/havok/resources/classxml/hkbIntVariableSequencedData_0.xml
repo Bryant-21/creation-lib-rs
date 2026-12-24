@@ -1,0 +1,6 @@
+<class name='hkbIntVariableSequencedData' version='0' signature='0x3edab27e' parent='hkbSequencedData'>
+	<members>
+		<member name='samples' ctype='hkbIntVariableSequencedDataSample' offset='16' vtype='TYPE_ARRAY' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='variableIndex' offset='32' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

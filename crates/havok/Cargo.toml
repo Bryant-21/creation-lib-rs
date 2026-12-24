@@ -1,0 +1,25 @@
+[package]
+name = "havok_native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "havok_native"
+crate-type = ["rlib"]
+
+[dependencies]
+source_vfs = { path = "../source_vfs" }
+mk_core = { path = "../mk_core" }
+rayon = "1"
+roxmltree = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+serde-saphyr = { workspace = true }
+thiserror = { workspace = true }
+tracing = "0.1"
+
+[dev-dependencies]
+havok_macros = { path = "../havok_macros" }
+# Reference hull for geometry/quickhull.rs tests (ported from scirs2-spatial); test-only so scirs2 stays off the build path.
+scirs2-core = "0.4.4"
+scirs2-spatial = "0.4.4"

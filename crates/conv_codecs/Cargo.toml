@@ -1,0 +1,8 @@
+[package]
+name = "conv_codecs"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+source_vfs = { path = "../source_vfs" }
+flate2 = "1.1.9"

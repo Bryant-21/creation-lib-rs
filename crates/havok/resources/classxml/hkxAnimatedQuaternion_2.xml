@@ -1,0 +1,5 @@
+<class name='hkxAnimatedQuaternion' version='2' signature='0x04f5721b' parent='hkReferencedObject'>
+	<members>
+		<member name='quaternions' offset='16' vtype='TYPE_ARRAY' vsubtype='TYPE_REAL' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

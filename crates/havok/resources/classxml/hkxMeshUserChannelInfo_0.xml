@@ -1,0 +1,6 @@
+<class name='hkxMeshUserChannelInfo' version='0' signature='0xa2c8a371' parent='hkxAttributeHolder'>
+	<members>
+		<member name='name' offset='32' vtype='TYPE_STRINGPTR' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='className' offset='40' vtype='TYPE_STRINGPTR' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

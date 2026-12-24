@@ -1,0 +1,20 @@
+[package]
+name = "palette_native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "palette_native"
+
+[dependencies]
+linfa = "0.8"
+linfa-clustering = "0.8"
+ndarray = "0.16"
+rand = "0.8"
+rand_chacha = "0.3"
+imagequant = "4.4"
+ndarray17 = { package = "ndarray", version = "0.17" }
+scientific_native = { path = "../scientific" }
+
+[dev-dependencies]
+serde_json = { workspace = true }

@@ -1,0 +1,7 @@
+<struct name='hkbRadialSelectorGeneratorGeneratorPair' version='0' signature='0xb10ff169'>
+	<members>
+		<member name='generators' ctype='hkbRadialSelectorGeneratorGeneratorInfo' offset='0' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='2' flags='FLAGS_NONE'/>
+		<member name='minAngle' offset='32' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='maxAngle' offset='36' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</struct>

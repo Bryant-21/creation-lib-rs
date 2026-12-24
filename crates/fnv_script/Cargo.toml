@@ -1,0 +1,16 @@
+[package]
+name = "fnv_script_native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "fnv_script_native"
+
+[dependencies]
+source_vfs = { path = "../source_vfs" }
+serde = { workspace = true, features = ["derive"] }
+serde-saphyr = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

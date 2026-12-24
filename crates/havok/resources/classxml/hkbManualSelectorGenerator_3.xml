@@ -1,0 +1,12 @@
+<class name='hkbManualSelectorGenerator' version='3' signature='0xeed8d5cd' parent='hkbGenerator'>
+	<members>
+		<member name='generators' ctype='hkbGenerator' offset='136' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='selectedGeneratorIndex' offset='152' vtype='TYPE_INT16' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='indexSelector' ctype='hkbCustomIdSelector' offset='160' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='selectedIndexCanChangeAfterActivate' offset='168' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='generatorChangedTransitionEffect' ctype='hkbTransitionEffect' offset='176' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='currentGeneratorIndex' offset='184' vtype='TYPE_INT16' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='generatorIndexAtActivate' offset='186' vtype='TYPE_INT16' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='activeTransitions' offset='192' vtype='TYPE_ARRAY' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+	</members>
+</class>

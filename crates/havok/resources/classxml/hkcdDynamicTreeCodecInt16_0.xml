@@ -1,0 +1,8 @@
+<struct name='hkcdDynamicTreeCodecInt16' version='0' signature='0x24482a44'>
+	<members>
+		<member name='aabb' ctype='hkcdDynamicTreeCodecInt16IntAabb' offset='0' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='parent' offset='16' vtype='TYPE_UINT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='children' offset='20' vtype='TYPE_UINT32' vsubtype='TYPE_VOID' arrsize='2' flags='FLAGS_NONE'/>
+		<member name='pad' offset='28' vtype='TYPE_UINT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</struct>

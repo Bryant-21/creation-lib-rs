@@ -1,0 +1,11 @@
+<class name='hkbBehaviorGraphData' version='3' signature='0x907a8222' parent='hkReferencedObject'>
+	<members>
+		<member name='attributeDefaults' offset='16' vtype='TYPE_ARRAY' vsubtype='TYPE_REAL' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='variableInfos' ctype='hkbVariableInfo' offset='32' vtype='TYPE_ARRAY' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='characterPropertyInfos' ctype='hkbVariableInfo' offset='48' vtype='TYPE_ARRAY' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='eventInfos' ctype='hkbEventInfo' offset='64' vtype='TYPE_ARRAY' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='variableBounds' ctype='hkbVariableBounds' offset='80' vtype='TYPE_ARRAY' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='variableInitialValues' ctype='hkbVariableValueSet' offset='96' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='stringData' ctype='hkbBehaviorGraphStringData' offset='104' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

@@ -1,0 +1,8 @@
+<class name='hkbHandle' version='2' signature='0x43c54f34' parent='hkReferencedObject'>
+	<members>
+		<member name='frame' ctype='hkLocalFrame' offset='16' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='rigidBody' ctype='hkReferencedObject' offset='24' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='character' ctype='hkbCharacter' offset='32' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='animationBoneIndex' offset='40' vtype='TYPE_INT16' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

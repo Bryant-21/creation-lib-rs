@@ -1,0 +1,20 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --locked --workspace --all-targets
+      # Tests that need game files or recorded goldens skip: MK_PARITY_DIR and *_EXTRACTED_DIR are never set here.
+      - name: Test
+        run: cargo test --locked --workspace --no-fail-fast

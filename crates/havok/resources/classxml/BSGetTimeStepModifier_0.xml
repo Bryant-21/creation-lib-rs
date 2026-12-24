@@ -1,0 +1,5 @@
+<class name='BSGetTimeStepModifier' version='0' signature='0x56341150' parent='hkbModifier'>
+	<members>
+		<member name='timeStep' offset='88' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

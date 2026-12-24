@@ -1,0 +1,8 @@
+<class name='hkbCameraVariablesChangedCommand' version='0' signature='0x32f87051' parent='hkReferencedObject'>
+	<members>
+		<member name='cameraVariableFloatNames' offset='16' vtype='TYPE_ARRAY' vsubtype='TYPE_STRINGPTR' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='cameraFloatValues' offset='32' vtype='TYPE_ARRAY' vsubtype='TYPE_REAL' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='cameraVariableVectorNames' offset='48' vtype='TYPE_ARRAY' vsubtype='TYPE_STRINGPTR' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='cameraVectorValues' offset='64' vtype='TYPE_ARRAY' vsubtype='TYPE_VECTOR4' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

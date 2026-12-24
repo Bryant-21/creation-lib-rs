@@ -1,0 +1,46 @@
+<class name='hkbStateMachine' version='5' signature='0xa5896bcf' parent='hkbGenerator'>
+	<enums>
+		<enum name='StartStateMode' flags='00000000'>
+			<enumitem name='START_STATE_MODE_DEFAULT' value='0'/>
+			<enumitem name='START_STATE_MODE_SYNC' value='1'/>
+			<enumitem name='START_STATE_MODE_RANDOM' value='2'/>
+			<enumitem name='START_STATE_MODE_CHOOSER' value='3'/>
+		</enum>
+		<enum name='StateMachineSelfTransitionMode' flags='00000000'>
+			<enumitem name='SELF_TRANSITION_MODE_NO_TRANSITION' value='0'/>
+			<enumitem name='SELF_TRANSITION_MODE_TRANSITION_TO_START_STATE' value='1'/>
+			<enumitem name='SELF_TRANSITION_MODE_FORCE_TRANSITION_TO_START_STATE' value='2'/>
+		</enum>
+	</enums>
+	<members>
+		<member name='eventToSendWhenStateOrTransitionChanges' ctype='hkbEvent' offset='136' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='startStateIdSelector' ctype='hkbCustomIdSelector' offset='160' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='startStateId' offset='168' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='returnToPreviousStateEventId' offset='172' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='randomTransitionEventId' offset='176' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='transitionToNextHigherStateEventId' offset='180' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='transitionToNextLowerStateEventId' offset='184' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='syncVariableIndex' offset='188' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='currentStateId' offset='192' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='wrapAroundStateId' offset='196' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='maxSimultaneousTransitions' offset='197' vtype='TYPE_INT8' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='startStateMode' etype='StartStateMode' offset='198' vtype='TYPE_ENUM' vsubtype='TYPE_INT8' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='selfTransitionMode' etype='StateMachineSelfTransitionMode' offset='199' vtype='TYPE_ENUM' vsubtype='TYPE_INT8' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='isActive' offset='200' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='states' ctype='hkbStateMachineStateInfo' offset='208' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='wildcardTransitions' ctype='hkbStateMachineTransitionInfoArray' offset='224' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='stateIdToIndexMap' offset='232' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='activeTransitions' offset='240' vtype='TYPE_ARRAY' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='transitionFlags' offset='256' vtype='TYPE_ARRAY' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='wildcardTransitionFlags' offset='272' vtype='TYPE_ARRAY' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='delayedTransitions' offset='288' vtype='TYPE_ARRAY' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='timeInState' offset='304' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='lastLocalTime' offset='308' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='previousStateId' offset='312' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='nextStartStateIndexOverride' offset='316' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='stateOrTransitionChanged' offset='320' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='echoNextUpdate' offset='321' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='hasEventlessWildcardTransitions' offset='322' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='sCurrentStateIndexAndEntered' offset='324' vtype='TYPE_UINT16' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+	</members>
+</class>

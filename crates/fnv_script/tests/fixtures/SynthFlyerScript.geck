@@ -1,0 +1,45 @@
+scn SynthFlyerScript
+
+; Converter test script: a flyer that scatters when shot or when the player
+; walks up to it, then removes itself once the scatter timer runs out.
+
+float fScatterTime
+short bScattering
+short bArmed
+
+Begin OnLoad
+	If bArmed != 1
+		Set bArmed to 1
+	Endif
+End
+
+Begin OnHit
+	PlayIdle SynthScatterIdle
+	Set fScatterTime to 6
+	Set bScattering to 1
+End
+
+Begin GameMode
+	If bArmed != 1
+		Return
+	Elseif bArmed == 1
+		If bScattering != 1
+			If GetDistance Player >= 400
+				Return
+			Else
+				PlayIdle SynthScatterIdle
+				Set fScatterTime to 6
+				Set bScattering to 1
+			Endif
+		Elseif bScattering == 1
+			Set fScatterTime to ( fScatterTime - GetSecondsPassed )
+			If fScatterTime <= 0
+				Set bArmed to 0
+				Disable
+				MarkForDelete
+			Else
+				Set fScatterTime to ( fScatterTime - GetSecondsPassed )
+			Endif
+		Endif
+	Endif
+End

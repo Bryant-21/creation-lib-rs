@@ -1,0 +1,8 @@
+<class name='hkbPinBonesGenerator' version='0' signature='0x32044489' parent='hkbGenerator'>
+	<members>
+		<member name='referenceFrameGenerator' ctype='hkbGenerator' offset='136' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='pinnedGenerator' ctype='hkbGenerator' offset='144' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='boneIndices' ctype='hkbBoneIndexArray' offset='152' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='fraction' offset='160' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

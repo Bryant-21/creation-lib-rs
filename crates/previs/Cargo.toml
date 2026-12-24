@@ -1,0 +1,40 @@
+[package]
+name = "previs_native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "previs_native"
+crate-type = ["rlib"]
+
+[dependencies]
+source_vfs = { path = "../source_vfs" }
+bsarchive_native = { path = "../bsarchive" }
+crossbeam-channel = "0.5"
+esp_authoring_core = { path = "../esp", default-features = false }
+flate2           = "1.1.9"
+havok_native     = { path = "../havok" }
+half             = "2"
+indexmap         = "2"
+libz-sys         = { version = "1.1", default-features = false, features = ["static", "libc"] }
+pollster         = "1.0"
+wgpu             = "30"
+materials_native = { path = "../materials" }
+memmap2          = "0.9"
+lz4_flex         = { version = "0.13.0", default-features = false, features = ["std"] }
+mk_core          = { path = "../mk_core" }
+nif_core_native  = { path = "../nif_core" }
+rayon            = "1"
+regen_core       = { path = "../regen_core" }
+rustc-hash       = "2"
+serde            = { workspace = true, features = ["derive"] }
+serde_json       = { workspace = true, features = ["preserve_order"] }
+sha2             = "0.10"
+thiserror        = { workspace = true }
+tempfile         = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+
+[dev-dependencies]
+hex = "0.4"

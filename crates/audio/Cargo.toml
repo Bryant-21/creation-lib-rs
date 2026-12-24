@@ -1,0 +1,29 @@
+[package]
+name = "audio_native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "audio_native"
+
+[dependencies]
+source_vfs = { path = "../source_vfs" }
+bsarchive_native = { path = "../bsarchive" }
+crc32fast = "1.4"
+hound = "3.5"
+mk_core = { path = "../mk_core" }
+opus-decoder = "0.1.1"
+ndarray = "0.16"
+rand = "0.8"
+rustdct = "0.7"
+rustfft = "6"
+scientific_native = { path = "../scientific" }
+serde_json = { workspace = true }
+serde-saphyr = { workspace = true }
+sha1 = "0.10"
+symphonia = { version = "0.6.1", features = ["mp3"] }
+vorbis_rs = "0.5.6"
+walkdir = "2.5"
+log = "0.4"
+tempfile = { workspace = true }
+

@@ -1,0 +1,11 @@
+[package]
+name = "source_vfs"
+version = "1.0.0"
+edition = "2024"
+description = "Game source files read in place from mounted archives, at their extracted-tree paths"
+
+[dependencies]
+walkdir = "2.5.0"
+
+[dev-dependencies]
+tempfile = { workspace = true }

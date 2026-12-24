@@ -1,0 +1,38 @@
+[package]
+name = "lodgen_native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "lodgen_native"
+crate-type = ["rlib"]
+
+[features]
+default = []
+real-esp = ["dep:esp_authoring_core"]
+archive-assets = ["dep:bsarchive_native"]
+
+[dependencies]
+anyhow = "1"
+bitflags = "2"
+blake3 = "1"
+bsarchive_native = { path = "../bsarchive", optional = true }
+directxtex_native = { path = "../directxtex" }
+esp_authoring_core = { path = "../esp", optional = true }
+half = "2"
+indexmap = "2"
+materials_native = { path = "../materials" }
+meshopt = "0.6.2"
+mk_core = { path = "../mk_core" }
+nif_core_native = { path = "../nif_core" }
+rayon = "1"
+regen_core = { path = "../regen_core" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+source_vfs = { path = "../source_vfs" }
+sysinfo = "0.39"
+terrain_native = { path = "../terrain" }
+
+[dev-dependencies]
+bytes = "1"
+tempfile = { workspace = true }

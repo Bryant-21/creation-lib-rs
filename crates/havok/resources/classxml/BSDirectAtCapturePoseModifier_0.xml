@@ -1,0 +1,7 @@
+<class name='BSDirectAtCapturePoseModifier' version='0' signature='0x10a3e22b' parent='hkbModifier'>
+	<members>
+		<member name='capturePoseEventId' offset='88' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='capturePoseOnActivate' offset='92' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='capturePose' offset='93' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+	</members>
+</class>

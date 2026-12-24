@@ -1,0 +1,14 @@
+[package]
+name = "scientific_native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "scientific_native"
+
+[dependencies]
+scirs2-core = "0.4.4"
+scirs2-interpolate = "0.4.4"
+scirs2-ndimage = "0.4.4"
+scirs2-signal = "0.4.4"
+scirs2-spatial = "0.4.4"

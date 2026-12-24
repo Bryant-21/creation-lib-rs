@@ -1,0 +1,6 @@
+<class name='hkxMesh' version='1' signature='0xc0dafc2f' parent='hkReferencedObject'>
+	<members>
+		<member name='sections' ctype='hkxMeshSection' offset='16' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='userChannelInfos' ctype='hkxMeshUserChannelInfo' offset='32' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

@@ -1,0 +1,957 @@
+{
+ "python": "3.12.13",
+ "cases": [
+  {
+   "name": "fallout4_ini",
+   "text": "[Archive]\r\nsResourceArchiveList=A.ba2, B.ba2\r\nsResourceArchiveList2 = C.ba2\r\n[General]\r\nsLanguage=EN\r\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "file",
+   "defaults": [],
+   "sections": [
+    [
+     "Archive",
+     [
+      [
+       "sresourcearchivelist",
+       "A.ba2, B.ba2"
+      ],
+      [
+       "sresourcearchivelist2",
+       "C.ba2"
+      ]
+     ]
+    ],
+    [
+     "General",
+     [
+      [
+       "slanguage",
+       "EN"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "Archive": [
+     [
+      "sresourcearchivelist",
+      "A.ba2, B.ba2"
+     ],
+     [
+      "sresourcearchivelist2",
+      "C.ba2"
+     ]
+    ],
+    "General": [
+     [
+      "slanguage",
+      "EN"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "fallout4_custom_overrides",
+   "text": "[Archive]\nbInvalidateOlderFiles=1\n; comment\n# other\nsResourceDataDirsFinal=\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "file",
+   "defaults": [],
+   "sections": [
+    [
+     "Archive",
+     [
+      [
+       "binvalidateolderfiles",
+       "1"
+      ],
+      [
+       "sresourcedatadirsfinal",
+       ""
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "Archive": [
+     [
+      "binvalidateolderfiles",
+      "1"
+     ],
+     [
+      "sresourcedatadirsfinal",
+      ""
+     ]
+    ]
+   }
+  },
+  {
+   "name": "mo2_local_settings_true",
+   "text": "[General]\nLocalSettings=true\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "General",
+     [
+      [
+       "localsettings",
+       "true"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "General": [
+     [
+      "localsettings",
+      "true"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "mo2_local_settings_missing",
+   "text": "[Other]\nx=1\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "Other",
+     [
+      [
+       "x",
+       "1"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "Other": [
+     [
+      "x",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "mo2_ini",
+   "text": "[General]\ngameName=Fallout 4\n[Settings]\nbase_directory=C:\\mo2\nmod_directory=%BASE_DIR%/mods\nprofiles_directory=%BASE_DIR%/profiles\nlist=@ByteArray(abc)\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "General",
+     [
+      [
+       "gamename",
+       "Fallout 4"
+      ]
+     ]
+    ],
+    [
+     "Settings",
+     [
+      [
+       "base_directory",
+       "C:\\mo2"
+      ],
+      [
+       "mod_directory",
+       "%BASE_DIR%/mods"
+      ],
+      [
+       "profiles_directory",
+       "%BASE_DIR%/profiles"
+      ],
+      [
+       "list",
+       "@ByteArray(abc)"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "General": [
+     [
+      "gamename",
+      "Fallout 4"
+     ]
+    ],
+    "Settings": [
+     [
+      "base_directory",
+      "C:\\mo2"
+     ],
+     [
+      "mod_directory",
+      "%BASE_DIR%/mods"
+     ],
+     [
+      "profiles_directory",
+      "%BASE_DIR%/profiles"
+     ],
+     [
+      "list",
+      "@ByteArray(abc)"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "mo2_dup_option_nonstrict",
+   "text": "[General]\na=1\nA=2\n[General]\nb=3\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "General",
+     [
+      [
+       "a",
+       "2"
+      ],
+      [
+       "b",
+       "3"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "General": [
+     [
+      "a",
+      "2"
+     ],
+     [
+      "b",
+      "3"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "profile_nonstrict_case",
+   "text": "[Display]\niSize W = 1920\nsTestFile1=\n[display]\nX:y\n",
+   "strict": false,
+   "preserve_case": true,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "Display",
+     [
+      [
+       "iSize W",
+       "1920"
+      ],
+      [
+       "sTestFile1",
+       ""
+      ]
+     ]
+    ],
+    [
+     "display",
+     [
+      [
+       "X",
+       "y"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "Display": [
+     [
+      "iSize W",
+      "1920"
+     ],
+     [
+      "sTestFile1",
+      ""
+     ]
+    ],
+    "display": [
+     [
+      "X",
+      "y"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "profile_strict_dup_option",
+   "text": "[Display]\na=1\nA=2\n",
+   "strict": true,
+   "preserve_case": false,
+   "entry": "string",
+   "error": "While reading from '<string>' [line  3]: option 'a' in section 'Display' already exists"
+  },
+  {
+   "name": "profile_strict_dup_section",
+   "text": "[Display]\na=1\n[Display]\nb=2\n",
+   "strict": true,
+   "preserve_case": false,
+   "entry": "string",
+   "error": "While reading from '<string>' [line  3]: section 'Display' already exists"
+  },
+  {
+   "name": "meta_ini",
+   "text": "[General]\nmodid=123\nversion=1.2.3\nnotes=line one\n  line two\n\n  line four\ncategory=\"1,2\"\n",
+   "strict": true,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "General",
+     [
+      [
+       "modid",
+       "123"
+      ],
+      [
+       "version",
+       "1.2.3"
+      ],
+      [
+       "notes",
+       "line one\nline two\n\nline four"
+      ],
+      [
+       "category",
+       "\"1,2\""
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "General": [
+     [
+      "modid",
+      "123"
+     ],
+     [
+      "version",
+      "1.2.3"
+     ],
+     [
+      "notes",
+      "line one\nline two\n\nline four"
+     ],
+     [
+      "category",
+      "\"1,2\""
+     ]
+    ]
+   }
+  },
+  {
+   "name": "f4se_loader",
+   "text": "[Loader]\nRuntimeName=\"Fallout4.exe\"\nRuntimeCRC32 = 0x1\n",
+   "strict": true,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "Loader",
+     [
+      [
+       "runtimename",
+       "\"Fallout4.exe\""
+      ],
+      [
+       "runtimecrc32",
+       "0x1"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "Loader": [
+     [
+      "runtimename",
+      "\"Fallout4.exe\""
+     ],
+     [
+      "runtimecrc32",
+      "0x1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "f4se_two_loaders",
+   "text": "[Loader]\na=1\n[LOADER]\nb=2\n",
+   "strict": true,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "Loader",
+     [
+      [
+       "a",
+       "1"
+      ]
+     ]
+    ],
+    [
+     "LOADER",
+     [
+      [
+       "b",
+       "2"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "Loader": [
+     [
+      "a",
+      "1"
+     ]
+    ],
+    "LOADER": [
+     [
+      "b",
+      "2"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "default_section",
+   "text": "[DEFAULT]\nshared=yes\n[A]\nx=1\n[B]\nshared=no\ny=2\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [
+    [
+     "shared",
+     "yes"
+    ]
+   ],
+   "sections": [
+    [
+     "A",
+     [
+      [
+       "x",
+       "1"
+      ]
+     ]
+    ],
+    [
+     "B",
+     [
+      [
+       "shared",
+       "no"
+      ],
+      [
+       "y",
+       "2"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "A": [
+     [
+      "shared",
+      "yes"
+     ],
+     [
+      "x",
+      "1"
+     ]
+    ],
+    "B": [
+     [
+      "shared",
+      "no"
+     ],
+     [
+      "y",
+      "2"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "no_section_header",
+   "text": "key=value\n[A]\nb=1\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "error": "File contains no section headers.\nfile: '<string>', line: 1\n'key=value\\n'"
+  },
+  {
+   "name": "bom_header",
+   "text": "\ufeff[General]\na=1\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "error": "File contains no section headers.\nfile: '<string>', line: 1\n'\\ufeff[General]\\n'"
+  },
+  {
+   "name": "missing_delimiter",
+   "text": "[A]\nplain line\nok=1\nanother bad\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "error": "Source contains parsing errors: '<string>'\n\t[line  2]: 'plain line\\n'\n\t[line  4]: 'another bad\\n'"
+  },
+  {
+   "name": "empty_key",
+   "text": "[A]\n=value\nok=1\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "error": "Source contains parsing errors: '<string>'\n\t[line  2]: '=value\\n'"
+  },
+  {
+   "name": "empty_section_name",
+   "text": "[A]\n[]\nx=1\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "error": "Source contains parsing errors: '<string>'\n\t[line  2]: '[]\\n'"
+  },
+  {
+   "name": "colon_and_equals",
+   "text": "[A]\nurl=http://x:80/y\nname: a=b\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "A",
+     [
+      [
+       "url",
+       "http://x:80/y"
+      ],
+      [
+       "name",
+       "a=b"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "A": [
+     [
+      "url",
+      "http://x:80/y"
+     ],
+     [
+      "name",
+      "a=b"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "inline_comment_kept",
+   "text": "[A]\nv=1 ; not a comment\nw=2 # nor this\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "A",
+     [
+      [
+       "v",
+       "1 ; not a comment"
+      ],
+      [
+       "w",
+       "2 # nor this"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "A": [
+     [
+      "v",
+      "1 ; not a comment"
+     ],
+     [
+      "w",
+      "2 # nor this"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "indented_comment",
+   "text": "[A]\nv=1\n  ; hidden\n  more\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "A",
+     [
+      [
+       "v",
+       "1\nmore"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "A": [
+     [
+      "v",
+      "1\nmore"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "indented_option_after_header",
+   "text": "[A]\n  k=1\n  m=2\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "A",
+     [
+      [
+       "k",
+       "1"
+      ],
+      [
+       "m",
+       "2"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "A": [
+     [
+      "k",
+      "1"
+     ],
+     [
+      "m",
+      "2"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "trailing_blank_continuation",
+   "text": "[A]\nv=1\n\n\nw=2\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "A",
+     [
+      [
+       "v",
+       "1"
+      ],
+      [
+       "w",
+       "2"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "A": [
+     [
+      "v",
+      "1"
+     ],
+     [
+      "w",
+      "2"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "blank_then_continuation",
+   "text": "[A]\nv=1\n\n  two\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "A",
+     [
+      [
+       "v",
+       "1\n\ntwo"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "A": [
+     [
+      "v",
+      "1\n\ntwo"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "section_with_trailing_text",
+   "text": "[A] trailing\nk=1\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "A",
+     [
+      [
+       "k",
+       "1"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "A": [
+     [
+      "k",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "section_with_bracket",
+   "text": "[a]b]\nk=1\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "a]b",
+     [
+      [
+       "k",
+       "1"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "a]b": [
+     [
+      "k",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "quote_in_bad_line",
+   "text": "[A]\nit's bad\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "error": "Source contains parsing errors: '<string>'\n\t[line  2]: \"it's bad\\n\""
+  },
+  {
+   "name": "unicode_values",
+   "text": "[A]\nname=caf\u00e9 \u03b1\nK\u00c9Y=1\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "A",
+     [
+      [
+       "name",
+       "caf\u00e9 \u03b1"
+      ],
+      [
+       "k\u00e9y",
+       "1"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "A": [
+     [
+      "name",
+      "caf\u00e9 \u03b1"
+     ],
+     [
+      "k\u00e9y",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "empty_text",
+   "text": "",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [],
+   "items": {}
+  },
+  {
+   "name": "only_comments",
+   "text": "# nothing\n; here\n",
+   "strict": true,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [],
+   "items": {}
+  },
+  {
+   "name": "no_trailing_newline",
+   "text": "[A]\nk=v",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "A",
+     [
+      [
+       "k",
+       "v"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "A": [
+     [
+      "k",
+      "v"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "crlf_multiline",
+   "text": "[A]\r\nk=1\r\n  two\r\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "A",
+     [
+      [
+       "k",
+       "1\ntwo"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "A": [
+     [
+      "k",
+      "1\ntwo"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "strict_default_dup_option",
+   "text": "[DEFAULT]\na=1\na=2\n",
+   "strict": true,
+   "preserve_case": false,
+   "entry": "string",
+   "error": "While reading from '<string>' [line  3]: option 'a' in section 'DEFAULT' already exists"
+  },
+  {
+   "name": "default_header_twice_strict",
+   "text": "[DEFAULT]\na=1\n[DEFAULT]\nb=2\n",
+   "strict": true,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [
+    [
+     "a",
+     "1"
+    ],
+    [
+     "b",
+     "2"
+    ]
+   ],
+   "sections": [],
+   "items": {}
+  },
+  {
+   "name": "tab_indent_continuation",
+   "text": "[A]\nk=1\n\t2\n",
+   "strict": false,
+   "preserve_case": false,
+   "entry": "string",
+   "defaults": [],
+   "sections": [
+    [
+     "A",
+     [
+      [
+       "k",
+       "1\n2"
+      ]
+     ]
+    ]
+   ],
+   "items": {
+    "A": [
+     [
+      "k",
+      "1\n2"
+     ]
+    ]
+   }
+  }
+ ]
+}

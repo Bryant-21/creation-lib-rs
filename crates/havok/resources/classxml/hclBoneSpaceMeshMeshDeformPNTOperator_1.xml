@@ -1,0 +1,6 @@
+<class name='hclBoneSpaceMeshMeshDeformPNTOperator' version='1' signature='0x3d533d8b' parent='hclBoneSpaceMeshMeshDeformOperator'>
+	<members>
+		<member name='localPNTs' ctype='hclBoneSpaceDeformerLocalBlockPNT' offset='152' vtype='TYPE_ARRAY' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='localUnpackedPNTs' ctype='hclBoneSpaceDeformerLocalBlockUnpackedPNT' offset='168' vtype='TYPE_ARRAY' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

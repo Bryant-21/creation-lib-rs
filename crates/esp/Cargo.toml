@@ -1,0 +1,39 @@
+[package]
+name = "esp_authoring_core"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "esp_authoring_core"
+
+[features]
+default = ["mimalloc-allocator"]
+mimalloc-allocator = ["dep:mimalloc", "dep:libmimalloc-sys"]
+dhat-heap = ["dep:dhat"]
+
+[dependencies]
+source_vfs = { path = "../source_vfs" }
+bsarchive_native = { path = "../bsarchive" }
+bytes = "1.7"
+dhat = { version = "0.3.3", optional = true }
+conv_codecs = { path = "../conv_codecs" }
+esp_schema = { path = "../esp_schema" }
+regex = "1"
+encoding_rs = "0.8"
+flate2 = "1.1.9"
+hex = "0.4"
+libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"], optional = true }
+memmap2 = "0.9"
+mimalloc = { version = "0.1", default-features = false, optional = true }
+rayon = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+rustc-hash = "2"
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order"] }
+serde-saphyr = { workspace = true }
+sha2 = "0.10"
+smallvec = { version = "1", features = ["const_generics"] }
+smol_str = "0.3"
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+

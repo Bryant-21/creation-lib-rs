@@ -1,0 +1,37 @@
+<class name='hkbBlendingTransitionEffect' version='2' signature='0x14e54c5c' parent='hkbTransitionEffect'>
+	<enums>
+		<enum name='FlagBits' flags='00000000'>
+			<enumitem name='FLAG_NONE' value='0'/>
+			<enumitem name='FLAG_IGNORE_FROM_WORLD_FROM_MODEL' value='1'/>
+			<enumitem name='FLAG_SYNC' value='2'/>
+			<enumitem name='FLAG_IGNORE_TO_WORLD_FROM_MODEL' value='4'/>
+			<enumitem name='FLAG_IGNORE_TO_WORLD_FROM_MODEL_ROTATION' value='8'/>
+		</enum>
+		<enum name='EndMode' flags='00000000'>
+			<enumitem name='END_MODE_NONE' value='0'/>
+			<enumitem name='END_MODE_TRANSITION_UNTIL_END_OF_FROM_GENERATOR' value='1'/>
+			<enumitem name='END_MODE_CAP_DURATION_AT_END_OF_FROM_GENERATOR' value='2'/>
+		</enum>
+	</enums>
+	<members>
+		<member name='duration' offset='168' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='toGeneratorStartTimeFraction' offset='172' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='flags' etype='FlagBits' offset='176' vtype='TYPE_FLAGS' vsubtype='TYPE_UINT16' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='endMode' etype='EndMode' offset='178' vtype='TYPE_ENUM' vsubtype='TYPE_INT8' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='blendCurve' etype='BlendCurve' offset='179' vtype='TYPE_ENUM' vsubtype='TYPE_INT8' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='alignmentBone' offset='180' vtype='TYPE_INT16' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='fromPos' offset='192' vtype='TYPE_VECTOR4' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='fromRot' offset='208' vtype='TYPE_QUATERNION' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='toPos' offset='224' vtype='TYPE_VECTOR4' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='toRot' offset='240' vtype='TYPE_QUATERNION' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='lastPos' offset='256' vtype='TYPE_VECTOR4' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='lastRot' offset='272' vtype='TYPE_QUATERNION' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='characterPoseAtBeginningOfTransition' offset='288' vtype='TYPE_ARRAY' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='timeRemaining' offset='304' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='timeInTransition' offset='308' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='toGeneratorSelfTranstitionMode' offset='312' vtype='TYPE_ENUM' vsubtype='TYPE_INT8' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='initializeCharacterPose' offset='313' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='alignThisFrame' offset='314' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='alignmentFinished' offset='315' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+	</members>
+</class>

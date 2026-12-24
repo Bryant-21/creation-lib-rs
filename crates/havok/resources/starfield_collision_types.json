@@ -1,0 +1,1757 @@
+{
+ "files": {
+  "convex": {
+   "pointerSlots": 90,
+   "types": [
+    "hknpPhysicsSystemData",
+    "hkReferencedObject",
+    "hkArray<hknpMaterial, hkContainerHeapAllocator>",
+    "hknpMaterial",
+    "hkContainerHeapAllocator",
+    "hkArray<hknpMotionProperties, hkContainerHeapAllocator>",
+    "hknpMotionProperties",
+    "hkArray<hknpPhysicsSystemData::bodyCinfoWithAttachment, hkContainerHeapAllocator>",
+    "hknpPhysicsSystemData::bodyCinfoWithAttachment",
+    "hkArray<hknpConstraintCinfo, hkContainerHeapAllocator>",
+    "hknpConstraintCinfo",
+    "hkStringPtr",
+    "hkUint8",
+    "hkBaseObject",
+    "hkUlong",
+    "T*<void>",
+    "void",
+    "int",
+    "char*",
+    "unsigned char",
+    "unsigned long long",
+    "hkUint32",
+    "hknpCollisionFlags",
+    "hkEnum<hknpMaterial::TriggerType, hkUint8>",
+    "hknpMaterial::TriggerType",
+    "hkUFloat8",
+    "hkHalf16",
+    "hkEnum<hknpMaterial::CombinePolicy, hkUint8>",
+    "hknpMaterial::CombinePolicy",
+    "hkReal",
+    "hkEnum<hknpMaterial::MassChangerCategory, hkUint8>",
+    "hknpMaterial::MassChangerCategory",
+    "T*<hknpSurfaceVelocity>",
+    "hknpSurfaceVelocity",
+    "hkUint64",
+    "unsigned int",
+    "hkFlags<hknpCollisionFlags::Enum, int>",
+    "hknpCollisionFlags::Enum",
+    "hkInt16",
+    "float",
+    "short",
+    "hknpMotionProperties::DeactivationSettings",
+    "hknpMotionProperties::FullCastSettings",
+    "hknpBodyCinfo",
+    "hkRefPtr<hknpShape>",
+    "hknpShape",
+    "hknpCollisionControl",
+    "unsigned short",
+    "hkVector4",
+    "hkQuaternion",
+    "hkRefPtr<hknpRefMassDistribution>",
+    "hknpRefMassDistribution",
+    "hkRefPtr<hknpRefDragProperties>",
+    "hknpRefDragProperties",
+    "hknpBodyId",
+    "hkRefPtr<hkLocalFrame>",
+    "hkLocalFrame",
+    "hkInt8",
+    "hkFlags<hknpCollisionControl::Enum, unsigned short>",
+    "hknpCollisionControl::Enum",
+    "hkVector4f",
+    "hkQuaternionf",
+    "signed char",
+    "hknpConvexShape",
+    "hknpConvexHull",
+    "hkFlags<hknpShape::FlagsEnum, hkUint16>",
+    "hknpShape::FlagsEnum",
+    "hkUint16",
+    "hkEnum<hknpShapeType::Enum, hkUint8>",
+    "hknpShapeType::Enum",
+    "hkEnum<hknpCollisionDispatchType::Enum, hkUint8>",
+    "hknpCollisionDispatchType::Enum",
+    "hkRefPtr<hkRefCountedProperties>",
+    "hkRefCountedProperties",
+    "hkRelArray<hkFloat3>",
+    "hkFloat3",
+    "hkRelArray<hkVector4>",
+    "hkRelArray<hknpConvexHull::Face>",
+    "hknpConvexHull::Face",
+    "hkRelArray<hkUint8>",
+    "hkRelArray<hknpConvexHull::Edge>",
+    "hknpConvexHull::Edge",
+    "hkInt32",
+    "T[N]<hkUint8, 1>",
+    "hknpMassDistribution",
+    "hkArray<hkRefCountedProperties::Entry, hkContainerHeapAllocator>",
+    "hkRefCountedProperties::Entry",
+    "hkRefPtr<hkReferencedObject>",
+    "hknpShapeMassProperties",
+    "hkCompressedMassProperties",
+    "hkPackedVector3",
+    "T[N]<short, 4>",
+    "T[N]<hkInt16, 4>"
+   ],
+   "bodies": [
+    "hknpPhysicsSystemData",
+    "hkReferencedObject",
+    "hkArray<hknpMaterial, hkContainerHeapAllocator>",
+    "hkArray<hknpMotionProperties, hkContainerHeapAllocator>",
+    "hkArray<hknpPhysicsSystemData::bodyCinfoWithAttachment, hkContainerHeapAllocator>",
+    "hkArray<hknpConstraintCinfo, hkContainerHeapAllocator>",
+    "hkStringPtr",
+    "hkUint8",
+    "hkBaseObject",
+    "hkUlong",
+    "T*<void>",
+    "int",
+    "char*",
+    "unsigned char",
+    "unsigned long long",
+    "hknpMaterial",
+    "hkUint32",
+    "hknpCollisionFlags",
+    "hkEnum<hknpMaterial::TriggerType, hkUint8>",
+    "hkUFloat8",
+    "hkHalf16",
+    "hkEnum<hknpMaterial::CombinePolicy, hkUint8>",
+    "hkReal",
+    "hkEnum<hknpMaterial::MassChangerCategory, hkUint8>",
+    "T*<hknpSurfaceVelocity>",
+    "hkUint64",
+    "unsigned int",
+    "hkFlags<hknpCollisionFlags::Enum, int>",
+    "hkInt16",
+    "float",
+    "short",
+    "hknpMotionProperties",
+    "hknpMotionProperties::DeactivationSettings",
+    "hknpMotionProperties::FullCastSettings",
+    "hknpPhysicsSystemData::bodyCinfoWithAttachment",
+    "hknpBodyCinfo",
+    "hkRefPtr<hknpShape>",
+    "hknpCollisionControl",
+    "unsigned short",
+    "hkVector4",
+    "hkQuaternion",
+    "hkRefPtr<hknpRefMassDistribution>",
+    "hkRefPtr<hknpRefDragProperties>",
+    "hknpBodyId",
+    "hkRefPtr<hkLocalFrame>",
+    "hkInt8",
+    "hkFlags<hknpCollisionControl::Enum, unsigned short>",
+    "hkVector4f",
+    "hkQuaternionf",
+    "signed char",
+    "hknpConvexShape",
+    "hknpShape",
+    "hknpConvexHull",
+    "hkFlags<hknpShape::FlagsEnum, hkUint16>",
+    "hkEnum<hknpShapeType::Enum, hkUint8>",
+    "hkEnum<hknpCollisionDispatchType::Enum, hkUint8>",
+    "hkRefPtr<hkRefCountedProperties>",
+    "hkRelArray<hkFloat3>",
+    "hkRelArray<hkVector4>",
+    "hkRelArray<hknpConvexHull::Face>",
+    "hkRelArray<hkUint8>",
+    "hkRelArray<hknpConvexHull::Edge>",
+    "hkUint16",
+    "hkInt32",
+    "hkFloat3",
+    "hknpConvexHull::Face",
+    "hknpConvexHull::Edge",
+    "T[N]<hkUint8, 1>",
+    "hknpRefMassDistribution",
+    "hknpMassDistribution",
+    "hkRefCountedProperties",
+    "hkArray<hkRefCountedProperties::Entry, hkContainerHeapAllocator>",
+    "hkRefCountedProperties::Entry",
+    "hkRefPtr<hkReferencedObject>",
+    "hknpShapeMassProperties",
+    "hkCompressedMassProperties",
+    "hkPackedVector3",
+    "T[N]<short, 4>",
+    "T[N]<hkInt16, 4>"
+   ],
+   "hashes": [
+    "hknpPhysicsSystemData",
+    "hkArray<hknpMaterial, hkContainerHeapAllocator>",
+    "hkArray<hknpMotionProperties, hkContainerHeapAllocator>",
+    "hkArray<hknpPhysicsSystemData::bodyCinfoWithAttachment, hkContainerHeapAllocator>",
+    "hknpMaterial",
+    "hknpMotionProperties",
+    "hknpPhysicsSystemData::bodyCinfoWithAttachment",
+    "hkRefPtr<hknpShape>",
+    "hkRefPtr<hknpRefMassDistribution>",
+    "hknpConvexShape",
+    "hkRefPtr<hkRefCountedProperties>",
+    "hkRelArray<hkFloat3>",
+    "hkRelArray<hkVector4>",
+    "hkRelArray<hknpConvexHull::Face>",
+    "hkRelArray<hkUint8>",
+    "hkRelArray<hknpConvexHull::Edge>",
+    "hkFloat3",
+    "hkVector4",
+    "hknpConvexHull::Face",
+    "hkUint8",
+    "hknpConvexHull::Edge",
+    "hknpRefMassDistribution",
+    "hkRefCountedProperties",
+    "hkArray<hkRefCountedProperties::Entry, hkContainerHeapAllocator>",
+    "hkRefCountedProperties::Entry",
+    "hkRefPtr<hkReferencedObject>",
+    "hknpShapeMassProperties"
+   ]
+  },
+  "compressedMesh": {
+   "pointerSlots": 117,
+   "types": [
+    "hknpPhysicsSystemData",
+    "hkReferencedObject",
+    "hkArray<hknpMaterial, hkContainerHeapAllocator>",
+    "hknpMaterial",
+    "hkContainerHeapAllocator",
+    "hkArray<hknpMotionProperties, hkContainerHeapAllocator>",
+    "hknpMotionProperties",
+    "hkArray<hknpPhysicsSystemData::bodyCinfoWithAttachment, hkContainerHeapAllocator>",
+    "hknpPhysicsSystemData::bodyCinfoWithAttachment",
+    "hkArray<hknpConstraintCinfo, hkContainerHeapAllocator>",
+    "hknpConstraintCinfo",
+    "hkStringPtr",
+    "hkUint8",
+    "hkBaseObject",
+    "hkUlong",
+    "T*<void>",
+    "void",
+    "int",
+    "char*",
+    "unsigned char",
+    "unsigned long long",
+    "hkUint32",
+    "hknpCollisionFlags",
+    "hkEnum<hknpMaterial::TriggerType, hkUint8>",
+    "hknpMaterial::TriggerType",
+    "hkUFloat8",
+    "hkHalf16",
+    "hkEnum<hknpMaterial::CombinePolicy, hkUint8>",
+    "hknpMaterial::CombinePolicy",
+    "hkReal",
+    "hkEnum<hknpMaterial::MassChangerCategory, hkUint8>",
+    "hknpMaterial::MassChangerCategory",
+    "T*<hknpSurfaceVelocity>",
+    "hknpSurfaceVelocity",
+    "hkUint64",
+    "unsigned int",
+    "hkFlags<hknpCollisionFlags::Enum, int>",
+    "hknpCollisionFlags::Enum",
+    "hkInt16",
+    "float",
+    "short",
+    "hknpBodyCinfo",
+    "hkRefPtr<hknpShape>",
+    "hknpShape",
+    "hknpCollisionControl",
+    "unsigned short",
+    "hkVector4",
+    "hkQuaternion",
+    "hkRefPtr<hknpRefMassDistribution>",
+    "hknpRefMassDistribution",
+    "hkRefPtr<hknpRefDragProperties>",
+    "hknpRefDragProperties",
+    "hknpBodyId",
+    "hkRefPtr<hkLocalFrame>",
+    "hkLocalFrame",
+    "hkInt8",
+    "hkFlags<hknpCollisionControl::Enum, unsigned short>",
+    "hknpCollisionControl::Enum",
+    "hkVector4f",
+    "hkQuaternionf",
+    "signed char",
+    "hknpCompressedMeshShape",
+    "hknpCompositeShape",
+    "hkRefPtr<hkReferencedObject>",
+    "hkBitField",
+    "hkArray<hknpShapeInstance, hkContainerHeapAllocator>",
+    "hknpShapeInstance",
+    "hkBitFieldBase<hkBitFieldStorage<hkArray<hkUint32, hkContainerHeapAllocator>>>",
+    "hkBitFieldStorage<hkArray<hkUint32, hkContainerHeapAllocator>>",
+    "hkArray<hkUint32, hkContainerHeapAllocator>",
+    "hkFlags<hknpShape::FlagsEnum, hkUint16>",
+    "hknpShape::FlagsEnum",
+    "hkUint16",
+    "hkEnum<hknpShapeType::Enum, hkUint8>",
+    "hknpShapeType::Enum",
+    "hkEnum<hknpCollisionDispatchType::Enum, hkUint8>",
+    "hknpCollisionDispatchType::Enum",
+    "hkRefPtr<hkRefCountedProperties>",
+    "hkRefCountedProperties",
+    "hknpCompressedMeshShapeData",
+    "hknpCompressedMeshShapeTree",
+    "hkcdSimdTree",
+    "hkcdStaticMeshTree::Connectivity",
+    "bool",
+    "hkcdDefaultStaticMeshTree",
+    "hkArray<hkcdSimdTree::Node, hkContainerHeapAllocator>",
+    "hkcdSimdTree::Node",
+    "hkArray<hkcdStaticMeshTree::Connectivity::SectionHeader, hkContainerHeapAllocator>",
+    "hkcdStaticMeshTree::Connectivity::SectionHeader",
+    "hkArray<hkUint8, hkContainerHeapAllocator>",
+    "hkArray<hkHandle<hkUint32, 4294967295>, hkContainerHeapAllocator>",
+    "hkHandle<hkUint32, 4294967295>",
+    "hkcdStaticMeshTree::Base",
+    "hkArray<unsigned int, hkContainerHeapAllocator>",
+    "hkArray<unsigned long long, hkContainerHeapAllocator>",
+    "hkArray<hkcdDefaultStaticMeshTree::PrimitiveDataRun, hkContainerHeapAllocator>",
+    "hkcdDefaultStaticMeshTree::PrimitiveDataRun",
+    "hkcdStaticTree::Aabb5BytesTree",
+    "hkArray<hkcdStaticMeshTree::Section, hkContainerHeapAllocator>",
+    "hkcdStaticMeshTree::Section",
+    "hkArray<hkcdStaticMeshTree::Primitive, hkContainerHeapAllocator>",
+    "hkcdStaticMeshTree::Primitive",
+    "hkArray<hkUint16, hkContainerHeapAllocator>",
+    "hkcdStaticTree::AabbTree<hkcdCompressedAabbCodecs::Aabb5BytesCodec>",
+    "hkcdCompressedAabbCodecs::Aabb5BytesCodec",
+    "hkcdStaticTree::AabbTreeBase",
+    "hkArray<hkcdCompressedAabbCodecs::Aabb5BytesCodec, hkContainerHeapAllocator>",
+    "hkAabb",
+    "hkcdCompressedAabbCodecs::CompressedAabbCodec",
+    "hkcdCompressedAabbCodecs::AabbCodecBase",
+    "T[N]<hkUint8, 3>",
+    "hkcdStaticTree::Aabb4BytesTree",
+    "T[N]<hkReal, 6>",
+    "hkcdStaticTree::AabbTree<hkcdCompressedAabbCodecs::Aabb4BytesCodec>",
+    "hkcdCompressedAabbCodecs::Aabb4BytesCodec",
+    "hkArray<hkcdCompressedAabbCodecs::Aabb4BytesCodec, hkContainerHeapAllocator>",
+    "T[N]<hkUint8, 4>",
+    "hkcdFourAabb",
+    "T[N]<hkUint32, 4>"
+   ],
+   "bodies": [
+    "hknpPhysicsSystemData",
+    "hkReferencedObject",
+    "hkArray<hknpMaterial, hkContainerHeapAllocator>",
+    "hkArray<hknpMotionProperties, hkContainerHeapAllocator>",
+    "hkArray<hknpPhysicsSystemData::bodyCinfoWithAttachment, hkContainerHeapAllocator>",
+    "hkArray<hknpConstraintCinfo, hkContainerHeapAllocator>",
+    "hkStringPtr",
+    "hkUint8",
+    "hkBaseObject",
+    "hkUlong",
+    "T*<void>",
+    "int",
+    "char*",
+    "unsigned char",
+    "unsigned long long",
+    "hknpMaterial",
+    "hkUint32",
+    "hknpCollisionFlags",
+    "hkEnum<hknpMaterial::TriggerType, hkUint8>",
+    "hkUFloat8",
+    "hkHalf16",
+    "hkEnum<hknpMaterial::CombinePolicy, hkUint8>",
+    "hkReal",
+    "hkEnum<hknpMaterial::MassChangerCategory, hkUint8>",
+    "T*<hknpSurfaceVelocity>",
+    "hkUint64",
+    "unsigned int",
+    "hkFlags<hknpCollisionFlags::Enum, int>",
+    "hkInt16",
+    "float",
+    "short",
+    "hknpPhysicsSystemData::bodyCinfoWithAttachment",
+    "hknpBodyCinfo",
+    "hkRefPtr<hknpShape>",
+    "hknpCollisionControl",
+    "unsigned short",
+    "hkVector4",
+    "hkQuaternion",
+    "hkRefPtr<hknpRefMassDistribution>",
+    "hkRefPtr<hknpRefDragProperties>",
+    "hknpBodyId",
+    "hkRefPtr<hkLocalFrame>",
+    "hkInt8",
+    "hkFlags<hknpCollisionControl::Enum, unsigned short>",
+    "hkVector4f",
+    "hkQuaternionf",
+    "signed char",
+    "hknpCompressedMeshShape",
+    "hknpCompositeShape",
+    "hkRefPtr<hkReferencedObject>",
+    "hkBitField",
+    "hkArray<hknpShapeInstance, hkContainerHeapAllocator>",
+    "hknpShape",
+    "hkBitFieldBase<hkBitFieldStorage<hkArray<hkUint32, hkContainerHeapAllocator>>>",
+    "hkFlags<hknpShape::FlagsEnum, hkUint16>",
+    "hkEnum<hknpShapeType::Enum, hkUint8>",
+    "hkEnum<hknpCollisionDispatchType::Enum, hkUint8>",
+    "hkRefPtr<hkRefCountedProperties>",
+    "hkBitFieldStorage<hkArray<hkUint32, hkContainerHeapAllocator>>",
+    "hkUint16",
+    "hkArray<hkUint32, hkContainerHeapAllocator>",
+    "hknpCompressedMeshShapeData",
+    "hknpCompressedMeshShapeTree",
+    "hkcdSimdTree",
+    "hkcdStaticMeshTree::Connectivity",
+    "bool",
+    "hkcdDefaultStaticMeshTree",
+    "hkArray<hkcdSimdTree::Node, hkContainerHeapAllocator>",
+    "hkArray<hkcdStaticMeshTree::Connectivity::SectionHeader, hkContainerHeapAllocator>",
+    "hkArray<hkUint8, hkContainerHeapAllocator>",
+    "hkArray<hkHandle<hkUint32, 4294967295>, hkContainerHeapAllocator>",
+    "hkcdStaticMeshTree::Base",
+    "hkArray<unsigned int, hkContainerHeapAllocator>",
+    "hkArray<unsigned long long, hkContainerHeapAllocator>",
+    "hkArray<hkcdDefaultStaticMeshTree::PrimitiveDataRun, hkContainerHeapAllocator>",
+    "hkcdStaticTree::Aabb5BytesTree",
+    "hkArray<hkcdStaticMeshTree::Section, hkContainerHeapAllocator>",
+    "hkArray<hkcdStaticMeshTree::Primitive, hkContainerHeapAllocator>",
+    "hkArray<hkUint16, hkContainerHeapAllocator>",
+    "hkcdStaticTree::AabbTree<hkcdCompressedAabbCodecs::Aabb5BytesCodec>",
+    "hkcdStaticTree::AabbTreeBase",
+    "hkArray<hkcdCompressedAabbCodecs::Aabb5BytesCodec, hkContainerHeapAllocator>",
+    "hkAabb",
+    "hkcdCompressedAabbCodecs::Aabb5BytesCodec",
+    "hkcdCompressedAabbCodecs::CompressedAabbCodec",
+    "hkcdCompressedAabbCodecs::AabbCodecBase",
+    "T[N]<hkUint8, 3>",
+    "hkcdStaticMeshTree::Section",
+    "hkcdStaticTree::Aabb4BytesTree",
+    "T[N]<hkReal, 6>",
+    "hkcdStaticTree::AabbTree<hkcdCompressedAabbCodecs::Aabb4BytesCodec>",
+    "hkArray<hkcdCompressedAabbCodecs::Aabb4BytesCodec, hkContainerHeapAllocator>",
+    "hkcdStaticMeshTree::Primitive",
+    "T[N]<hkUint8, 4>",
+    "hkcdDefaultStaticMeshTree::PrimitiveDataRun",
+    "hkcdSimdTree::Node",
+    "hkcdFourAabb",
+    "T[N]<hkUint32, 4>",
+    "hkcdCompressedAabbCodecs::Aabb4BytesCodec"
+   ],
+   "hashes": [
+    "hknpPhysicsSystemData",
+    "hkArray<hknpMaterial, hkContainerHeapAllocator>",
+    "hkArray<hknpPhysicsSystemData::bodyCinfoWithAttachment, hkContainerHeapAllocator>",
+    "hknpMaterial",
+    "hknpPhysicsSystemData::bodyCinfoWithAttachment",
+    "hkRefPtr<hknpShape>",
+    "hknpCompressedMeshShape",
+    "hkRefPtr<hkReferencedObject>",
+    "hkArray<hkUint32, hkContainerHeapAllocator>",
+    "hkUint32",
+    "hknpCompressedMeshShapeData",
+    "hkArray<hkcdCompressedAabbCodecs::Aabb5BytesCodec, hkContainerHeapAllocator>",
+    "hkArray<hkcdStaticMeshTree::Section, hkContainerHeapAllocator>",
+    "hkArray<hkcdStaticMeshTree::Primitive, hkContainerHeapAllocator>",
+    "hkArray<unsigned int, hkContainerHeapAllocator>",
+    "hkArray<hkcdDefaultStaticMeshTree::PrimitiveDataRun, hkContainerHeapAllocator>",
+    "hkArray<hkcdSimdTree::Node, hkContainerHeapAllocator>",
+    "hkcdCompressedAabbCodecs::Aabb5BytesCodec",
+    "hkcdStaticMeshTree::Section",
+    "hkArray<hkcdCompressedAabbCodecs::Aabb4BytesCodec, hkContainerHeapAllocator>",
+    "hkcdStaticMeshTree::Primitive",
+    "unsigned int",
+    "hkcdDefaultStaticMeshTree::PrimitiveDataRun",
+    "hkcdSimdTree::Node",
+    "hkcdCompressedAabbCodecs::Aabb4BytesCodec"
+   ]
+  }
+ },
+ "types": {
+  "T*<hknpSurfaceVelocity>": {
+   "name": "T*",
+   "params": [["tT", "hknpSurfaceVelocity"]],
+   "format": "0x6",
+   "subtype": "hknpSurfaceVelocity",
+   "size": 8,
+   "align": 8
+  },
+  "T*<void>": {
+   "name": "T*",
+   "params": [["tT", "void"]],
+   "format": "0x6",
+   "subtype": "void",
+   "size": 8,
+   "align": 8,
+   "typeFlags": "0x40"
+  },
+  "T[N]<hkInt16, 4>": {
+   "name": "T[N]",
+   "params": [["tT", "hkInt16"], ["vN", 4]],
+   "format": "0x428",
+   "subtype": "hkInt16",
+   "size": 8,
+   "align": 2
+  },
+  "T[N]<hkReal, 6>": {
+   "name": "T[N]",
+   "params": [["tT", "hkReal"], ["vN", 6]],
+   "format": "0x628",
+   "subtype": "hkReal",
+   "size": 24,
+   "align": 4
+  },
+  "T[N]<hkUint32, 4>": {
+   "name": "T[N]",
+   "params": [["tT", "hkUint32"], ["vN", 4]],
+   "format": "0x428",
+   "subtype": "hkUint32",
+   "size": 16,
+   "align": 4
+  },
+  "T[N]<hkUint8, 1>": {
+   "name": "T[N]",
+   "params": [["tT", "hkUint8"], ["vN", 1]],
+   "format": "0x128",
+   "subtype": "hkUint8",
+   "size": 1,
+   "align": 1
+  },
+  "T[N]<hkUint8, 3>": {
+   "name": "T[N]",
+   "params": [["tT", "hkUint8"], ["vN", 3]],
+   "format": "0x328",
+   "subtype": "hkUint8",
+   "size": 3,
+   "align": 1
+  },
+  "T[N]<hkUint8, 4>": {
+   "name": "T[N]",
+   "params": [["tT", "hkUint8"], ["vN", 4]],
+   "format": "0x428",
+   "subtype": "hkUint8",
+   "size": 4,
+   "align": 1
+  },
+  "T[N]<short, 4>": {
+   "name": "T[N]",
+   "params": [["tT", "short"], ["vN", 4]],
+   "format": "0x428",
+   "subtype": "short",
+   "size": 8,
+   "align": 2
+  },
+  "bool": {
+   "format": "0x2002",
+   "size": 1,
+   "align": 1
+  },
+  "char*": {
+   "format": "0x3",
+   "size": 8,
+   "align": 8
+  },
+  "float": {
+   "format": "0x174605",
+   "size": 4,
+   "align": 4
+  },
+  "hkAabb": {
+   "format": "0x7",
+   "size": 32,
+   "align": 16,
+   "fields": [
+    {"name": "min", "type": "hkVector4", "offset": 0, "flags": 32},
+    {"name": "max", "type": "hkVector4", "offset": 16, "flags": 32}
+   ]
+  },
+  "hkArray<hkHandle<hkUint32, 4294967295>, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hkHandle<hkUint32, 4294967295>"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hkHandle<hkUint32, 4294967295>",
+   "size": 16,
+   "align": 8,
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hkRefCountedProperties::Entry, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hkRefCountedProperties::Entry"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hkRefCountedProperties::Entry",
+   "size": 16,
+   "align": 8,
+   "hash": "0x56dc3d37",
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hkUint16, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hkUint16"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hkUint16",
+   "size": 16,
+   "align": 8,
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hkUint32, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hkUint32"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hkUint32",
+   "size": 16,
+   "align": 8,
+   "hash": "0x32a27567",
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hkUint8, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hkUint8"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hkUint8",
+   "size": 16,
+   "align": 8,
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hkcdCompressedAabbCodecs::Aabb4BytesCodec, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hkcdCompressedAabbCodecs::Aabb4BytesCodec"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hkcdCompressedAabbCodecs::Aabb4BytesCodec",
+   "size": 16,
+   "align": 8,
+   "hash": "0x64a73a72",
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hkcdCompressedAabbCodecs::Aabb5BytesCodec, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hkcdCompressedAabbCodecs::Aabb5BytesCodec"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hkcdCompressedAabbCodecs::Aabb5BytesCodec",
+   "size": 16,
+   "align": 8,
+   "hash": "0x3569206b",
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hkcdDefaultStaticMeshTree::PrimitiveDataRun, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hkcdDefaultStaticMeshTree::PrimitiveDataRun"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hkcdDefaultStaticMeshTree::PrimitiveDataRun",
+   "size": 16,
+   "align": 8,
+   "hash": "0x04f0a010",
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hkcdSimdTree::Node, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hkcdSimdTree::Node"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hkcdSimdTree::Node",
+   "size": 16,
+   "align": 8,
+   "hash": "0x72ff50cd",
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hkcdStaticMeshTree::Connectivity::SectionHeader, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hkcdStaticMeshTree::Connectivity::SectionHeader"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hkcdStaticMeshTree::Connectivity::SectionHeader",
+   "size": 16,
+   "align": 8,
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hkcdStaticMeshTree::Primitive, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hkcdStaticMeshTree::Primitive"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hkcdStaticMeshTree::Primitive",
+   "size": 16,
+   "align": 8,
+   "hash": "0x2c2cdf4f",
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hkcdStaticMeshTree::Section, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hkcdStaticMeshTree::Section"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hkcdStaticMeshTree::Section",
+   "size": 16,
+   "align": 8,
+   "hash": "0x25351d67",
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hknpConstraintCinfo, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hknpConstraintCinfo"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hknpConstraintCinfo",
+   "size": 16,
+   "align": 8,
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hknpMaterial, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hknpMaterial"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hknpMaterial",
+   "size": 16,
+   "align": 8,
+   "hash": "0x3143399a",
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hknpMotionProperties, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hknpMotionProperties"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hknpMotionProperties",
+   "size": 16,
+   "align": 8,
+   "hash": "0xc2f62d70",
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hknpPhysicsSystemData::bodyCinfoWithAttachment, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hknpPhysicsSystemData::bodyCinfoWithAttachment"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hknpPhysicsSystemData::bodyCinfoWithAttachment",
+   "size": 16,
+   "align": 8,
+   "hash": "0x35b48cd5",
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<hknpShapeInstance, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "hknpShapeInstance"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "hknpShapeInstance",
+   "size": 16,
+   "align": 8,
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<unsigned int, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "unsigned int"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "unsigned int",
+   "size": 16,
+   "align": 8,
+   "hash": "0xddb9ca57",
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkArray<unsigned long long, hkContainerHeapAllocator>": {
+   "name": "hkArray",
+   "params": [["tT", "unsigned long long"], ["tAllocator", "hkContainerHeapAllocator"]],
+   "format": "0x8",
+   "subtype": "unsigned long long",
+   "size": 16,
+   "align": 8,
+   "fields": [
+    {"name": "m_data", "type": "T*<void>", "offset": 0, "flags": 34},
+    {"name": "m_size", "type": "int", "offset": 8, "flags": 34},
+    {"name": "m_capacityAndFlags", "type": "int", "offset": 12, "flags": 34}
+   ]
+  },
+  "hkBaseObject": {
+   "format": "0x7",
+   "size": 8,
+   "align": 8,
+   "typeFlags": "0x90",
+   "fields": [
+   ]
+  },
+  "hkBitField": {
+   "parent": "hkBitFieldBase<hkBitFieldStorage<hkArray<hkUint32, hkContainerHeapAllocator>>>",
+   "format": "0x7",
+   "version": 2,
+   "size": 24,
+   "align": 8,
+   "fields": [
+   ]
+  },
+  "hkBitFieldBase<hkBitFieldStorage<hkArray<hkUint32, hkContainerHeapAllocator>>>": {
+   "name": "hkBitFieldBase",
+   "params": [["tStorage", "hkBitFieldStorage<hkArray<hkUint32, hkContainerHeapAllocator>>"]],
+   "format": "0x7",
+   "version": 1,
+   "size": 24,
+   "align": 8,
+   "fields": [
+    {"name": "storage", "type": "hkBitFieldStorage<hkArray<hkUint32, hkContainerHeapAllocator>>", "offset": 0, "flags": 34}
+   ]
+  },
+  "hkBitFieldStorage<hkArray<hkUint32, hkContainerHeapAllocator>>": {
+   "name": "hkBitFieldStorage",
+   "params": [["tStorage", "hkArray<hkUint32, hkContainerHeapAllocator>"]],
+   "format": "0x7",
+   "version": 1,
+   "size": 24,
+   "align": 8,
+   "fields": [
+    {"name": "words", "type": "hkArray<hkUint32, hkContainerHeapAllocator>", "offset": 0, "flags": 32},
+    {"name": "numBits", "type": "int", "offset": 16, "flags": 32}
+   ]
+  },
+  "hkCompressedMassProperties": {
+   "format": "0x7",
+   "version": 1,
+   "size": 32,
+   "align": 12296,
+   "fields": [
+    {"name": "centerOfMass", "type": "hkPackedVector3", "offset": 0, "flags": 160, "descriptor": 3},
+    {"name": "inertia", "type": "hkPackedVector3", "offset": 8, "flags": 160, "descriptor": 3},
+    {"name": "majorAxisSpace", "type": "T[N]<short, 4>", "offset": 16, "flags": 160, "descriptor": 3},
+    {"name": "mass", "type": "hkReal", "offset": 24, "flags": 32},
+    {"name": "volume", "type": "hkReal", "offset": 28, "flags": 32}
+   ]
+  },
+  "hkContainerHeapAllocator": {},
+  "hkEnum<hknpCollisionDispatchType::Enum, hkUint8>": {
+   "name": "hkEnum",
+   "params": [["tENUM", "hknpCollisionDispatchType::Enum"], ["tSTORAGE", "hkUint8"]],
+   "format": "0x2004",
+   "size": 1,
+   "align": 1,
+   "fields": [
+    {"name": "storage", "type": "hkUint8", "offset": 0, "flags": 36}
+   ]
+  },
+  "hkEnum<hknpMaterial::CombinePolicy, hkUint8>": {
+   "name": "hkEnum",
+   "params": [["tENUM", "hknpMaterial::CombinePolicy"], ["tSTORAGE", "hkUint8"]],
+   "format": "0x2004",
+   "size": 1,
+   "align": 1,
+   "fields": [
+    {"name": "storage", "type": "hkUint8", "offset": 0, "flags": 36}
+   ]
+  },
+  "hkEnum<hknpMaterial::MassChangerCategory, hkUint8>": {
+   "name": "hkEnum",
+   "params": [["tENUM", "hknpMaterial::MassChangerCategory"], ["tSTORAGE", "hkUint8"]],
+   "format": "0x2004",
+   "size": 1,
+   "align": 1,
+   "fields": [
+    {"name": "storage", "type": "hkUint8", "offset": 0, "flags": 36}
+   ]
+  },
+  "hkEnum<hknpMaterial::TriggerType, hkUint8>": {
+   "name": "hkEnum",
+   "params": [["tENUM", "hknpMaterial::TriggerType"], ["tSTORAGE", "hkUint8"]],
+   "format": "0x2004",
+   "size": 1,
+   "align": 1,
+   "fields": [
+    {"name": "storage", "type": "hkUint8", "offset": 0, "flags": 36}
+   ]
+  },
+  "hkEnum<hknpShapeType::Enum, hkUint8>": {
+   "name": "hkEnum",
+   "params": [["tENUM", "hknpShapeType::Enum"], ["tSTORAGE", "hkUint8"]],
+   "format": "0x2004",
+   "size": 1,
+   "align": 1,
+   "fields": [
+    {"name": "storage", "type": "hkUint8", "offset": 0, "flags": 36}
+   ]
+  },
+  "hkFlags<hknpCollisionControl::Enum, unsigned short>": {
+   "name": "hkFlags",
+   "params": [["tBITS", "hknpCollisionControl::Enum"], ["tSTORAGE", "unsigned short"]],
+   "format": "0x4004",
+   "size": 2,
+   "align": 2,
+   "fields": [
+    {"name": "storage", "type": "unsigned short", "offset": 0, "flags": 34}
+   ]
+  },
+  "hkFlags<hknpCollisionFlags::Enum, int>": {
+   "name": "hkFlags",
+   "params": [["tBITS", "hknpCollisionFlags::Enum"], ["tSTORAGE", "int"]],
+   "format": "0x8204",
+   "size": 4,
+   "align": 4,
+   "fields": [
+    {"name": "storage", "type": "int", "offset": 0, "flags": 34}
+   ]
+  },
+  "hkFlags<hknpShape::FlagsEnum, hkUint16>": {
+   "name": "hkFlags",
+   "params": [["tBITS", "hknpShape::FlagsEnum"], ["tSTORAGE", "hkUint16"]],
+   "format": "0x4004",
+   "size": 2,
+   "align": 2,
+   "fields": [
+    {"name": "storage", "type": "hkUint16", "offset": 0, "flags": 34}
+   ]
+  },
+  "hkFloat3": {
+   "format": "0x7",
+   "size": 12,
+   "align": 4,
+   "hash": "0x58bff339",
+   "fields": [
+    {"name": "x", "type": "float", "offset": 0, "flags": 32},
+    {"name": "y", "type": "float", "offset": 4, "flags": 32},
+    {"name": "z", "type": "float", "offset": 8, "flags": 32}
+   ]
+  },
+  "hkHalf16": {
+   "format": "0x74605",
+   "size": 2,
+   "align": 2,
+   "fields": [
+    {"name": "value", "type": "hkInt16", "offset": 0, "flags": 36}
+   ]
+  },
+  "hkHandle<hkUint32, 4294967295>": {
+   "name": "hkHandle",
+   "params": [["tTYPE", "hkUint32"], ["vINVALID_VALUE", 4294967295]]
+  },
+  "hkInt16": {
+   "parent": "short"
+  },
+  "hkInt32": {
+   "parent": "int"
+  },
+  "hkInt8": {
+   "parent": "signed char"
+  },
+  "hkLocalFrame": {},
+  "hkPackedVector3": {
+   "format": "0x7",
+   "size": 8,
+   "align": 8,
+   "fields": [
+    {"name": "values", "type": "T[N]<hkInt16, 4>", "offset": 0, "flags": 160, "descriptor": 3}
+   ]
+  },
+  "hkQuaternion": {
+   "parent": "hkQuaternionf"
+  },
+  "hkQuaternionf": {
+   "format": "0x428",
+   "subtype": "float",
+   "size": 16,
+   "align": 16,
+   "fields": [
+    {"name": "vec", "type": "hkVector4f", "offset": 0, "flags": 32}
+   ]
+  },
+  "hkReal": {
+   "parent": "float"
+  },
+  "hkRefCountedProperties": {
+   "parent": "hkReferencedObject",
+   "format": "0x7",
+   "version": 2,
+   "size": 40,
+   "align": 8,
+   "hash": "0xfbe53b91",
+   "fields": [
+    {"name": "entries", "type": "hkArray<hkRefCountedProperties::Entry, hkContainerHeapAllocator>", "offset": 24, "flags": 34}
+   ]
+  },
+  "hkRefCountedProperties::Entry": {
+   "format": "0x7",
+   "size": 16,
+   "align": 8,
+   "hash": "0xe5423ccd",
+   "fields": [
+    {"name": "object", "type": "hkRefPtr<hkReferencedObject>", "offset": 0, "flags": 32},
+    {"name": "key", "type": "hkUint16", "offset": 8, "flags": 32},
+    {"name": "flags", "type": "hkUint16", "offset": 10, "flags": 32}
+   ]
+  },
+  "hkRefPtr<hkLocalFrame>": {
+   "name": "hkRefPtr",
+   "params": [["tTYPE", "hkLocalFrame"]],
+   "format": "0x6",
+   "subtype": "hkLocalFrame",
+   "size": 8,
+   "align": 8,
+   "fields": [
+    {"name": "ptr", "type": "T*<void>", "offset": 0, "flags": 36}
+   ]
+  },
+  "hkRefPtr<hkRefCountedProperties>": {
+   "name": "hkRefPtr",
+   "params": [["tTYPE", "hkRefCountedProperties"]],
+   "format": "0x6",
+   "subtype": "hkRefCountedProperties",
+   "size": 8,
+   "align": 8,
+   "hash": "0xa8b91aaa",
+   "fields": [
+    {"name": "ptr", "type": "T*<void>", "offset": 0, "flags": 36}
+   ]
+  },
+  "hkRefPtr<hkReferencedObject>": {
+   "name": "hkRefPtr",
+   "params": [["tTYPE", "hkReferencedObject"]],
+   "format": "0x6",
+   "subtype": "hkReferencedObject",
+   "size": 8,
+   "align": 8,
+   "hash": "0x8cdf2a9c",
+   "fields": [
+    {"name": "ptr", "type": "T*<void>", "offset": 0, "flags": 36}
+   ]
+  },
+  "hkRefPtr<hknpRefDragProperties>": {
+   "name": "hkRefPtr",
+   "params": [["tTYPE", "hknpRefDragProperties"]],
+   "format": "0x6",
+   "subtype": "hknpRefDragProperties",
+   "size": 8,
+   "align": 8,
+   "fields": [
+    {"name": "ptr", "type": "T*<void>", "offset": 0, "flags": 36}
+   ]
+  },
+  "hkRefPtr<hknpRefMassDistribution>": {
+   "name": "hkRefPtr",
+   "params": [["tTYPE", "hknpRefMassDistribution"]],
+   "format": "0x6",
+   "subtype": "hknpRefMassDistribution",
+   "size": 8,
+   "align": 8,
+   "hash": "0x873ecf7c",
+   "fields": [
+    {"name": "ptr", "type": "T*<void>", "offset": 0, "flags": 36}
+   ]
+  },
+  "hkRefPtr<hknpShape>": {
+   "name": "hkRefPtr",
+   "params": [["tTYPE", "hknpShape"]],
+   "format": "0x6",
+   "subtype": "hknpShape",
+   "size": 8,
+   "align": 8,
+   "hash": "0xd8abf5f1",
+   "fields": [
+    {"name": "ptr", "type": "T*<void>", "offset": 0, "flags": 36}
+   ]
+  },
+  "hkReferencedObject": {
+   "parent": "hkBaseObject",
+   "format": "0x7",
+   "version": 4,
+   "size": 24,
+   "align": 8,
+   "fields": [
+    {"name": "sizeAndFlags", "type": "hkUlong", "offset": 8, "flags": 37},
+    {"name": "refCount", "type": "hkUlong", "offset": 16, "flags": 37}
+   ]
+  },
+  "hkRelArray<hkFloat3>": {
+   "name": "hkRelArray",
+   "params": [["tT", "hkFloat3"]],
+   "format": "0x8",
+   "subtype": "hkFloat3",
+   "size": 8,
+   "align": 4,
+   "hash": "0x9097834c",
+   "fields": [
+    {"name": "offset", "type": "hkInt32", "offset": 0, "flags": 34},
+    {"name": "size", "type": "int", "offset": 4, "flags": 34}
+   ]
+  },
+  "hkRelArray<hkUint8>": {
+   "name": "hkRelArray",
+   "params": [["tT", "hkUint8"]],
+   "format": "0x8",
+   "subtype": "hkUint8",
+   "size": 8,
+   "align": 4,
+   "hash": "0xbb306ba6",
+   "fields": [
+    {"name": "offset", "type": "hkInt32", "offset": 0, "flags": 34},
+    {"name": "size", "type": "int", "offset": 4, "flags": 34}
+   ]
+  },
+  "hkRelArray<hkVector4>": {
+   "name": "hkRelArray",
+   "params": [["tT", "hkVector4"]],
+   "format": "0x8",
+   "subtype": "hkVector4",
+   "size": 8,
+   "align": 4,
+   "hash": "0xf173b6c0",
+   "fields": [
+    {"name": "offset", "type": "hkInt32", "offset": 0, "flags": 34},
+    {"name": "size", "type": "int", "offset": 4, "flags": 34}
+   ]
+  },
+  "hkRelArray<hknpConvexHull::Edge>": {
+   "name": "hkRelArray",
+   "params": [["tT", "hknpConvexHull::Edge"]],
+   "format": "0x8",
+   "subtype": "hknpConvexHull::Edge",
+   "size": 8,
+   "align": 4,
+   "hash": "0x7ddaa1e4",
+   "fields": [
+    {"name": "offset", "type": "hkInt32", "offset": 0, "flags": 34},
+    {"name": "size", "type": "int", "offset": 4, "flags": 34}
+   ]
+  },
+  "hkRelArray<hknpConvexHull::Face>": {
+   "name": "hkRelArray",
+   "params": [["tT", "hknpConvexHull::Face"]],
+   "format": "0x8",
+   "subtype": "hknpConvexHull::Face",
+   "size": 8,
+   "align": 4,
+   "hash": "0x8cee9bab",
+   "fields": [
+    {"name": "offset", "type": "hkInt32", "offset": 0, "flags": 34},
+    {"name": "size", "type": "int", "offset": 4, "flags": 34}
+   ]
+  },
+  "hkStringPtr": {
+   "format": "0x83",
+   "size": 8,
+   "align": 8,
+   "fields": [
+    {"name": "stringAndFlag", "type": "char*", "offset": 0, "flags": 36}
+   ]
+  },
+  "hkUFloat8": {
+   "format": "0x7",
+   "size": 1,
+   "align": 1,
+   "fields": [
+    {"name": "value", "type": "hkUint8", "offset": 0, "flags": 32}
+   ]
+  },
+  "hkUint16": {
+   "parent": "unsigned short"
+  },
+  "hkUint32": {
+   "parent": "unsigned int",
+   "hash": "0x664be534"
+  },
+  "hkUint64": {
+   "parent": "unsigned long long"
+  },
+  "hkUint8": {
+   "parent": "unsigned char",
+   "hash": "0xddd4337b"
+  },
+  "hkUlong": {
+   "parent": "unsigned long long"
+  },
+  "hkVector4": {
+   "parent": "hkVector4f",
+   "hash": "0x5c0de3a9"
+  },
+  "hkVector4f": {
+   "format": "0x428",
+   "subtype": "float",
+   "size": 16,
+   "align": 16400
+  },
+  "hkcdCompressedAabbCodecs::Aabb4BytesCodec": {
+   "parent": "hkcdCompressedAabbCodecs::CompressedAabbCodec",
+   "format": "0x7",
+   "size": 4,
+   "align": 1,
+   "hash": "0x5fd42be9",
+   "fields": [
+    {"name": "data", "type": "hkUint8", "offset": 3, "flags": 32}
+   ]
+  },
+  "hkcdCompressedAabbCodecs::Aabb5BytesCodec": {
+   "parent": "hkcdCompressedAabbCodecs::CompressedAabbCodec",
+   "format": "0x7",
+   "size": 5,
+   "align": 1,
+   "hash": "0xf8711a82",
+   "fields": [
+    {"name": "hiData", "type": "hkUint8", "offset": 3, "flags": 32},
+    {"name": "loData", "type": "hkUint8", "offset": 4, "flags": 32}
+   ]
+  },
+  "hkcdCompressedAabbCodecs::AabbCodecBase": {
+   "format": "0x7",
+   "size": 1,
+   "align": 1,
+   "typeFlags": "0x10",
+   "fields": [
+   ]
+  },
+  "hkcdCompressedAabbCodecs::CompressedAabbCodec": {
+   "parent": "hkcdCompressedAabbCodecs::AabbCodecBase",
+   "format": "0x7",
+   "size": 3,
+   "align": 1,
+   "fields": [
+    {"name": "xyz", "type": "T[N]<hkUint8, 3>", "offset": 0, "flags": 32}
+   ]
+  },
+  "hkcdDefaultStaticMeshTree": {
+   "parent": "hkcdStaticMeshTree::Base",
+   "format": "0x7",
+   "size": 160,
+   "align": 16,
+   "fields": [
+    {"name": "packedVertices", "type": "hkArray<unsigned int, hkContainerHeapAllocator>", "offset": 112, "flags": 32},
+    {"name": "sharedVertices", "type": "hkArray<unsigned long long, hkContainerHeapAllocator>", "offset": 128, "flags": 32},
+    {"name": "primitiveDataRuns", "type": "hkArray<hkcdDefaultStaticMeshTree::PrimitiveDataRun, hkContainerHeapAllocator>", "offset": 144, "flags": 32}
+   ]
+  },
+  "hkcdDefaultStaticMeshTree::PrimitiveDataRun": {
+   "format": "0x7",
+   "size": 4,
+   "align": 2,
+   "hash": "0xc01f50e6",
+   "fields": [
+    {"name": "value", "type": "hkUint16", "offset": 0, "flags": 32},
+    {"name": "index", "type": "hkUint8", "offset": 2, "flags": 32},
+    {"name": "count", "type": "hkUint8", "offset": 3, "flags": 32}
+   ]
+  },
+  "hkcdFourAabb": {
+   "format": "0x7",
+   "size": 96,
+   "align": 16,
+   "fields": [
+    {"name": "lx", "type": "hkVector4", "offset": 0, "flags": 32},
+    {"name": "hx", "type": "hkVector4", "offset": 16, "flags": 32},
+    {"name": "ly", "type": "hkVector4", "offset": 32, "flags": 32},
+    {"name": "hy", "type": "hkVector4", "offset": 48, "flags": 32},
+    {"name": "lz", "type": "hkVector4", "offset": 64, "flags": 32},
+    {"name": "hz", "type": "hkVector4", "offset": 80, "flags": 32}
+   ]
+  },
+  "hkcdSimdTree": {
+   "format": "0x7",
+   "version": 3,
+   "size": 24,
+   "align": 8,
+   "fields": [
+    {"name": "nodes", "type": "hkArray<hkcdSimdTree::Node, hkContainerHeapAllocator>", "offset": 0, "flags": 32},
+    {"name": "isCompact", "type": "bool", "offset": 16, "flags": 32}
+   ]
+  },
+  "hkcdSimdTree::Node": {
+   "parent": "hkcdFourAabb",
+   "format": "0x7",
+   "version": 2,
+   "size": 128,
+   "align": 16,
+   "hash": "0xe4c7731e",
+   "fields": [
+    {"name": "data", "type": "T[N]<hkUint32, 4>", "offset": 96, "flags": 32},
+    {"name": "isLeaf", "type": "bool", "offset": 112, "flags": 32},
+    {"name": "isActive", "type": "bool", "offset": 113, "flags": 33}
+   ]
+  },
+  "hkcdStaticMeshTree::Base": {
+   "parent": "hkcdStaticTree::Aabb5BytesTree",
+   "format": "0x7",
+   "size": 112,
+   "align": 16,
+   "fields": [
+    {"name": "numPrimitiveKeys", "type": "int", "offset": 48, "flags": 32},
+    {"name": "bitsPerKey", "type": "int", "offset": 52, "flags": 32},
+    {"name": "maxKeyValue", "type": "hkUint32", "offset": 56, "flags": 32},
+    {"name": "primitiveStoresIsFlatConvex", "type": "hkUint8", "offset": 60, "flags": 32},
+    {"name": "sections", "type": "hkArray<hkcdStaticMeshTree::Section, hkContainerHeapAllocator>", "offset": 64, "flags": 32},
+    {"name": "primitives", "type": "hkArray<hkcdStaticMeshTree::Primitive, hkContainerHeapAllocator>", "offset": 80, "flags": 32},
+    {"name": "sharedVerticesIndex", "type": "hkArray<hkUint16, hkContainerHeapAllocator>", "offset": 96, "flags": 32}
+   ]
+  },
+  "hkcdStaticMeshTree::Connectivity": {
+   "format": "0x7",
+   "size": 48,
+   "align": 8,
+   "fields": [
+    {"name": "headers", "type": "hkArray<hkcdStaticMeshTree::Connectivity::SectionHeader, hkContainerHeapAllocator>", "offset": 0, "flags": 32},
+    {"name": "localLinks", "type": "hkArray<hkUint8, hkContainerHeapAllocator>", "offset": 16, "flags": 32},
+    {"name": "globalLinks", "type": "hkArray<hkHandle<hkUint32, 4294967295>, hkContainerHeapAllocator>", "offset": 32, "flags": 32}
+   ]
+  },
+  "hkcdStaticMeshTree::Connectivity::SectionHeader": {},
+  "hkcdStaticMeshTree::Primitive": {
+   "format": "0x7",
+   "size": 4,
+   "align": 1,
+   "hash": "0x384dd2c0",
+   "fields": [
+    {"name": "indices", "type": "T[N]<hkUint8, 4>", "offset": 0, "flags": 32}
+   ]
+  },
+  "hkcdStaticMeshTree::Section": {
+   "parent": "hkcdStaticTree::Aabb4BytesTree",
+   "format": "0x7",
+   "size": 96,
+   "align": 16,
+   "hash": "0x36a6c417",
+   "fields": [
+    {"name": "codecParms", "type": "T[N]<hkReal, 6>", "offset": 48, "flags": 32},
+    {"name": "firstPackedVertexIndex", "type": "hkUint32", "offset": 72, "flags": 32},
+    {"name": "firstSharedVertexIndex", "type": "hkUint32", "offset": 76, "flags": 32},
+    {"name": "firstPrimitiveIndex", "type": "hkUint32", "offset": 80, "flags": 32},
+    {"name": "firstDataRunIndex", "type": "hkUint32", "offset": 84, "flags": 32},
+    {"name": "numPackedVertices", "type": "hkUint8", "offset": 88, "flags": 32},
+    {"name": "numPrimitives", "type": "hkUint8", "offset": 89, "flags": 32},
+    {"name": "numDataRuns", "type": "hkUint8", "offset": 90, "flags": 32},
+    {"name": "page", "type": "hkUint8", "offset": 91, "flags": 32},
+    {"name": "leafIndex", "type": "hkUint16", "offset": 92, "flags": 32},
+    {"name": "layerData", "type": "hkUint8", "offset": 94, "flags": 32},
+    {"name": "flags", "type": "hkUint8", "offset": 95, "flags": 32}
+   ]
+  },
+  "hkcdStaticTree::Aabb4BytesTree": {
+   "parent": "hkcdStaticTree::AabbTree<hkcdCompressedAabbCodecs::Aabb4BytesCodec>"
+  },
+  "hkcdStaticTree::Aabb5BytesTree": {
+   "parent": "hkcdStaticTree::AabbTree<hkcdCompressedAabbCodecs::Aabb5BytesCodec>"
+  },
+  "hkcdStaticTree::AabbTree<hkcdCompressedAabbCodecs::Aabb4BytesCodec>": {
+   "name": "hkcdStaticTree::AabbTree",
+   "params": [["tNODE", "hkcdCompressedAabbCodecs::Aabb4BytesCodec"]],
+   "parent": "hkcdStaticTree::AabbTreeBase",
+   "format": "0x7",
+   "size": 48,
+   "align": 16,
+   "fields": [
+    {"name": "nodes", "type": "hkArray<hkcdCompressedAabbCodecs::Aabb4BytesCodec, hkContainerHeapAllocator>", "offset": 0, "flags": 32},
+    {"name": "domain", "type": "hkAabb", "offset": 16, "flags": 32}
+   ]
+  },
+  "hkcdStaticTree::AabbTree<hkcdCompressedAabbCodecs::Aabb5BytesCodec>": {
+   "name": "hkcdStaticTree::AabbTree",
+   "params": [["tNODE", "hkcdCompressedAabbCodecs::Aabb5BytesCodec"]],
+   "parent": "hkcdStaticTree::AabbTreeBase",
+   "format": "0x7",
+   "size": 48,
+   "align": 16,
+   "fields": [
+    {"name": "nodes", "type": "hkArray<hkcdCompressedAabbCodecs::Aabb5BytesCodec, hkContainerHeapAllocator>", "offset": 0, "flags": 32},
+    {"name": "domain", "type": "hkAabb", "offset": 16, "flags": 32}
+   ]
+  },
+  "hkcdStaticTree::AabbTreeBase": {
+   "format": "0x7",
+   "size": 1,
+   "align": 1,
+   "typeFlags": "0x10",
+   "fields": [
+   ]
+  },
+  "hknpBodyCinfo": {
+   "format": "0x7",
+   "version": 8,
+   "size": 176,
+   "align": 16,
+   "fields": [
+    {"name": "shape", "type": "hkRefPtr<hknpShape>", "offset": 0, "flags": 32},
+    {"name": "flags", "type": "hknpCollisionFlags", "offset": 8, "flags": 32},
+    {"name": "collisionCntrl", "type": "hknpCollisionControl", "offset": 12, "flags": 32},
+    {"name": "collisionFilterInfo", "type": "hkUint32", "offset": 16, "flags": 32},
+    {"name": "materialId", "type": "unsigned short", "offset": 20, "flags": 32},
+    {"name": "qualityId", "type": "unsigned char", "offset": 22, "flags": 32},
+    {"name": "name", "type": "hkStringPtr", "offset": 24, "flags": 32},
+    {"name": "userData", "type": "hkUint64", "offset": 32, "flags": 160, "descriptor": 3},
+    {"name": "motionType", "type": "unsigned char", "offset": 40, "flags": 32},
+    {"name": "position", "type": "hkVector4", "offset": 48, "flags": 32},
+    {"name": "orientation", "type": "hkQuaternion", "offset": 64, "flags": 32},
+    {"name": "linearVelocity", "type": "hkVector4", "offset": 80, "flags": 32},
+    {"name": "angularVelocity", "type": "hkVector4", "offset": 96, "flags": 32},
+    {"name": "mass", "type": "hkReal", "offset": 112, "flags": 32},
+    {"name": "massDistribution", "type": "hkRefPtr<hknpRefMassDistribution>", "offset": 120, "flags": 32},
+    {"name": "dragProperties", "type": "hkRefPtr<hknpRefDragProperties>", "offset": 128, "flags": 32},
+    {"name": "motionPropertiesId", "type": "unsigned short", "offset": 136, "flags": 32},
+    {"name": "desiredBodyId", "type": "hknpBodyId", "offset": 140, "flags": 32},
+    {"name": "motionId", "type": "unsigned int", "offset": 144, "flags": 32},
+    {"name": "collisionLookAheadDistance", "type": "hkReal", "offset": 148, "flags": 32},
+    {"name": "localFrame", "type": "hkRefPtr<hkLocalFrame>", "offset": 152, "flags": 32},
+    {"name": "activationPriority", "type": "hkInt8", "offset": 160, "flags": 32}
+   ]
+  },
+  "hknpBodyId": {
+   "format": "0x7",
+   "size": 4,
+   "align": 4,
+   "fields": [
+    {"name": "serialAndIndex", "type": "hkUint32", "offset": 0, "flags": 34}
+   ]
+  },
+  "hknpCollisionControl": {
+   "parent": "hkFlags<hknpCollisionControl::Enum, unsigned short>"
+  },
+  "hknpCollisionControl::Enum": {},
+  "hknpCollisionDispatchType::Enum": {},
+  "hknpCollisionFlags": {
+   "parent": "hkFlags<hknpCollisionFlags::Enum, int>"
+  },
+  "hknpCollisionFlags::Enum": {},
+  "hknpCompositeShape": {
+   "parent": "hknpShape",
+   "format": "0x7",
+   "version": 3,
+   "size": 64,
+   "align": 8,
+   "fields": [
+    {"name": "shapeTagCodecInfo", "type": "hkUint32", "offset": 56, "flags": 32}
+   ]
+  },
+  "hknpCompressedMeshShape": {
+   "parent": "hknpCompositeShape",
+   "format": "0x7",
+   "version": 8,
+   "size": 120,
+   "align": 8,
+   "hash": "0xd6e3a145",
+   "fields": [
+    {"name": "data", "type": "hkRefPtr<hkReferencedObject>", "offset": 64, "flags": 34},
+    {"name": "triangleIsInterior", "type": "hkBitField", "offset": 72, "flags": 34},
+    {"name": "numTriangles", "type": "int", "offset": 96, "flags": 35},
+    {"name": "numConvexShapes", "type": "int", "offset": 100, "flags": 35},
+    {"name": "externShapes", "type": "hkArray<hknpShapeInstance, hkContainerHeapAllocator>", "offset": 104, "flags": 34}
+   ]
+  },
+  "hknpCompressedMeshShapeData": {
+   "parent": "hkReferencedObject",
+   "format": "0x7",
+   "version": 2,
+   "size": 272,
+   "align": 16,
+   "hash": "0xc838ae83",
+   "fields": [
+    {"name": "meshTree", "type": "hknpCompressedMeshShapeTree", "offset": 32, "flags": 32},
+    {"name": "simdTree", "type": "hkcdSimdTree", "offset": 192, "flags": 32},
+    {"name": "connectivity", "type": "hkcdStaticMeshTree::Connectivity", "offset": 216, "flags": 32},
+    {"name": "hasSimdTree", "type": "bool", "offset": 264, "flags": 32}
+   ]
+  },
+  "hknpCompressedMeshShapeTree": {
+   "parent": "hkcdDefaultStaticMeshTree",
+   "format": "0x7",
+   "size": 160,
+   "align": 16,
+   "fields": [
+   ]
+  },
+  "hknpConstraintCinfo": {},
+  "hknpConvexHull": {
+   "format": "0x7",
+   "size": 48,
+   "align": 4,
+   "fields": [
+    {"name": "vertices", "type": "hkRelArray<hkFloat3>", "offset": 0, "flags": 32},
+    {"name": "planes", "type": "hkRelArray<hkVector4>", "offset": 8, "flags": 32},
+    {"name": "faces", "type": "hkRelArray<hknpConvexHull::Face>", "offset": 16, "flags": 32},
+    {"name": "indices", "type": "hkRelArray<hkUint8>", "offset": 24, "flags": 32},
+    {"name": "faceLinks", "type": "hkRelArray<hknpConvexHull::Edge>", "offset": 32, "flags": 32},
+    {"name": "vertexEdges", "type": "hkRelArray<hknpConvexHull::Edge>", "offset": 40, "flags": 32}
+   ]
+  },
+  "hknpConvexHull::Edge": {
+   "format": "0x7",
+   "size": 4,
+   "align": 2,
+   "hash": "0x2688f6c5",
+   "fields": [
+    {"name": "faceIndex", "type": "hkUint16", "offset": 0, "flags": 32},
+    {"name": "edgeIndex", "type": "hkUint8", "offset": 2, "flags": 32},
+    {"name": "padding", "type": "T[N]<hkUint8, 1>", "offset": 3, "flags": 33}
+   ]
+  },
+  "hknpConvexHull::Face": {
+   "format": "0x7",
+   "size": 4,
+   "align": 2,
+   "hash": "0x33804f73",
+   "fields": [
+    {"name": "firstIndex", "type": "hkUint16", "offset": 0, "flags": 32},
+    {"name": "numIndices", "type": "hkUint8", "offset": 2, "flags": 32},
+    {"name": "minHalfAngle", "type": "hkUint8", "offset": 3, "flags": 32}
+   ]
+  },
+  "hknpConvexShape": {
+   "parent": "hknpShape",
+   "format": "0x7",
+   "version": 6,
+   "size": 112,
+   "align": 8,
+   "hash": "0xe266c57c",
+   "fields": [
+    {"name": "maxAllowedPenetration", "type": "hkHalf16", "offset": 56, "flags": 34},
+    {"name": "hull", "type": "hknpConvexHull", "offset": 60, "flags": 34}
+   ]
+  },
+  "hknpMassDistribution": {
+   "format": "0x7",
+   "size": 48,
+   "align": 16,
+   "fields": [
+    {"name": "centerOfMassAndVolume", "type": "hkVector4", "offset": 0, "flags": 32},
+    {"name": "majorAxisSpace", "type": "hkQuaternion", "offset": 16, "flags": 32},
+    {"name": "inertiaTensor", "type": "hkVector4", "offset": 32, "flags": 32}
+   ]
+  },
+  "hknpMaterial": {
+   "format": "0x7",
+   "version": 6,
+   "size": 80,
+   "align": 16,
+   "hash": "0x63adc7bf",
+   "fields": [
+    {"name": "name", "type": "hkStringPtr", "offset": 0, "flags": 160, "descriptor": 4},
+    {"name": "isExclusive", "type": "hkUint32", "offset": 8, "flags": 32},
+    {"name": "flags", "type": "hknpCollisionFlags", "offset": 12, "flags": 32},
+    {"name": "triggerType", "type": "hkEnum<hknpMaterial::TriggerType, hkUint8>", "offset": 16, "flags": 32},
+    {"name": "triggerManifoldTolerance", "type": "hkUFloat8", "offset": 17, "flags": 32},
+    {"name": "dynamicFriction", "type": "hkHalf16", "offset": 18, "flags": 32},
+    {"name": "staticFriction", "type": "hkHalf16", "offset": 20, "flags": 32},
+    {"name": "restitution", "type": "hkHalf16", "offset": 22, "flags": 32},
+    {"name": "frictionCombinePolicy", "type": "hkEnum<hknpMaterial::CombinePolicy, hkUint8>", "offset": 24, "flags": 32},
+    {"name": "restitutionCombinePolicy", "type": "hkEnum<hknpMaterial::CombinePolicy, hkUint8>", "offset": 25, "flags": 32},
+    {"name": "weldingTolerance", "type": "hkReal", "offset": 28, "flags": 32},
+    {"name": "maxContactImpulse", "type": "hkReal", "offset": 32, "flags": 32},
+    {"name": "fractionOfClippedImpulseToApply", "type": "hkReal", "offset": 36, "flags": 32},
+    {"name": "massChangerCategory", "type": "hkEnum<hknpMaterial::MassChangerCategory, hkUint8>", "offset": 40, "flags": 32},
+    {"name": "massChangerHeavyObjectFactor", "type": "hkHalf16", "offset": 42, "flags": 32},
+    {"name": "softContactForceFactor", "type": "hkHalf16", "offset": 44, "flags": 32},
+    {"name": "softContactDampFactor", "type": "hkHalf16", "offset": 46, "flags": 32},
+    {"name": "softContactSeparationVelocity", "type": "hkUFloat8", "offset": 48, "flags": 32},
+    {"name": "surfaceVelocity", "type": "T*<hknpSurfaceVelocity>", "offset": 56, "flags": 32},
+    {"name": "disablingCollisionsBetweenCvxCvxDynamicObjectsDistance", "type": "hkHalf16", "offset": 64, "flags": 32},
+    {"name": "userData", "type": "hkUint64", "offset": 72, "flags": 160, "descriptor": 3}
+   ]
+  },
+  "hknpMaterial::CombinePolicy": {},
+  "hknpMaterial::MassChangerCategory": {},
+  "hknpMaterial::TriggerType": {},
+  "hknpMotionProperties": {
+   "format": "0x7",
+   "version": 5,
+   "size": 112,
+   "align": 16,
+   "hash": "0xf9a85c99",
+   "fields": [
+    {"name": "isExclusive", "type": "hkUint32", "offset": 0, "flags": 160, "descriptor": 15},
+    {"name": "flags", "type": "hknpCollisionFlags", "offset": 4, "flags": 32},
+    {"name": "gravityFactor", "type": "hkReal", "offset": 8, "flags": 32},
+    {"name": "timeFactor", "type": "hkReal", "offset": 12, "flags": 32},
+    {"name": "maxLinearSpeed", "type": "hkReal", "offset": 16, "flags": 32},
+    {"name": "maxAngularSpeed", "type": "hkReal", "offset": 20, "flags": 32},
+    {"name": "linearDamping", "type": "hkReal", "offset": 24, "flags": 32},
+    {"name": "angularDamping", "type": "hkReal", "offset": 28, "flags": 32},
+    {"name": "solverStabilizationSpeedThreshold", "type": "hkReal", "offset": 32, "flags": 32},
+    {"name": "solverStabilizationSpeedReduction", "type": "hkReal", "offset": 36, "flags": 32},
+    {"name": "deactivationSettings", "type": "hknpMotionProperties::DeactivationSettings", "offset": 40, "flags": 32},
+    {"name": "fullCastSettings", "type": "hknpMotionProperties::FullCastSettings", "offset": 64, "flags": 32}
+   ]
+  },
+  "hknpMotionProperties::DeactivationSettings": {
+   "format": "0x7",
+   "size": 24,
+   "align": 4,
+   "fields": [
+    {"name": "maxDistSqrd", "type": "hkReal", "offset": 0, "flags": 32},
+    {"name": "maxRotSqrd", "type": "hkReal", "offset": 4, "flags": 32},
+    {"name": "invBlockSize", "type": "hkReal", "offset": 8, "flags": 32},
+    {"name": "pathingUpperThreshold", "type": "hkInt16", "offset": 12, "flags": 32},
+    {"name": "pathingLowerThreshold", "type": "hkInt16", "offset": 14, "flags": 32},
+    {"name": "numDeactivationFrequencyPasses", "type": "hkUint8", "offset": 16, "flags": 32},
+    {"name": "deactivationVelocityScaleSquare", "type": "hkUint8", "offset": 17, "flags": 32},
+    {"name": "minimumPathingVelocityScaleSquare", "type": "hkUint8", "offset": 18, "flags": 32},
+    {"name": "spikingVelocityScaleThresholdSquared", "type": "hkUint8", "offset": 19, "flags": 32},
+    {"name": "minimumSpikingVelocityScaleSquared", "type": "hkUint8", "offset": 20, "flags": 32}
+   ]
+  },
+  "hknpMotionProperties::FullCastSettings": {
+   "format": "0x7",
+   "size": 40,
+   "align": 4,
+   "fields": [
+    {"name": "minSeparation", "type": "hkReal", "offset": 0, "flags": 32},
+    {"name": "minExtraSeparation", "type": "hkReal", "offset": 4, "flags": 32},
+    {"name": "toiSeparation", "type": "hkReal", "offset": 8, "flags": 32},
+    {"name": "toiExtraSeparation", "type": "hkReal", "offset": 12, "flags": 32},
+    {"name": "toiAccuracy", "type": "hkReal", "offset": 16, "flags": 32},
+    {"name": "relativeSafeDeltaTime", "type": "hkReal", "offset": 20, "flags": 32},
+    {"name": "absoluteSafeDeltaTime", "type": "hkReal", "offset": 24, "flags": 32},
+    {"name": "keepTime", "type": "hkReal", "offset": 28, "flags": 32},
+    {"name": "keepDistance", "type": "hkReal", "offset": 32, "flags": 32},
+    {"name": "maxIterations", "type": "int", "offset": 36, "flags": 32}
+   ]
+  },
+  "hknpPhysicsSystemData": {
+   "parent": "hkReferencedObject",
+   "format": "0x7",
+   "version": 3,
+   "size": 104,
+   "align": 8,
+   "hash": "0xa3617764",
+   "fields": [
+    {"name": "materials", "type": "hkArray<hknpMaterial, hkContainerHeapAllocator>", "offset": 24, "flags": 32},
+    {"name": "motionProperties", "type": "hkArray<hknpMotionProperties, hkContainerHeapAllocator>", "offset": 40, "flags": 32},
+    {"name": "bodyCinfos", "type": "hkArray<hknpPhysicsSystemData::bodyCinfoWithAttachment, hkContainerHeapAllocator>", "offset": 56, "flags": 32},
+    {"name": "constraintCinfos", "type": "hkArray<hknpConstraintCinfo, hkContainerHeapAllocator>", "offset": 72, "flags": 32},
+    {"name": "name", "type": "hkStringPtr", "offset": 88, "flags": 32},
+    {"name": "microStepMultiplier", "type": "hkUint8", "offset": 96, "flags": 32}
+   ]
+  },
+  "hknpPhysicsSystemData::bodyCinfoWithAttachment": {
+   "parent": "hknpBodyCinfo",
+   "format": "0x7",
+   "size": 192,
+   "align": 16,
+   "hash": "0x801e7619",
+   "fields": [
+    {"name": "attachedBody", "type": "int", "offset": 176, "flags": 32}
+   ]
+  },
+  "hknpRefDragProperties": {},
+  "hknpRefMassDistribution": {
+   "parent": "hkReferencedObject",
+   "format": "0x7",
+   "size": 80,
+   "align": 16,
+   "hash": "0x02cd09ef",
+   "fields": [
+    {"name": "massDistribution", "type": "hknpMassDistribution", "offset": 32, "flags": 32}
+   ]
+  },
+  "hknpShape": {
+   "parent": "hkReferencedObject",
+   "format": "0x7",
+   "version": 5,
+   "size": 56,
+   "align": 8,
+   "fields": [
+    {"name": "flags", "type": "hkFlags<hknpShape::FlagsEnum, hkUint16>", "offset": 24, "flags": 34},
+    {"name": "type", "type": "hkEnum<hknpShapeType::Enum, hkUint8>", "offset": 26, "flags": 34},
+    {"name": "numShapeKeyBits", "type": "hkUint8", "offset": 27, "flags": 34},
+    {"name": "dispatchType", "type": "hkEnum<hknpCollisionDispatchType::Enum, hkUint8>", "offset": 28, "flags": 32},
+    {"name": "convexRadius", "type": "hkReal", "offset": 32, "flags": 32},
+    {"name": "userData", "type": "hkUint64", "offset": 40, "flags": 32},
+    {"name": "properties", "type": "hkRefPtr<hkRefCountedProperties>", "offset": 48, "flags": 34}
+   ]
+  },
+  "hknpShape::FlagsEnum": {},
+  "hknpShapeInstance": {},
+  "hknpShapeMassProperties": {
+   "parent": "hkReferencedObject",
+   "format": "0x7",
+   "size": 56,
+   "align": 8,
+   "hash": "0xfb5fa905",
+   "fields": [
+    {"name": "compressedMassProperties", "type": "hkCompressedMassProperties", "offset": 24, "flags": 160, "descriptor": 3}
+   ]
+  },
+  "hknpShapeType::Enum": {},
+  "hknpSurfaceVelocity": {},
+  "int": {
+   "format": "0x8204",
+   "size": 4,
+   "align": 4
+  },
+  "short": {
+   "format": "0x4204",
+   "size": 2,
+   "align": 2
+  },
+  "signed char": {
+   "format": "0x2204",
+   "size": 1,
+   "align": 1
+  },
+  "unsigned char": {
+   "format": "0x2004",
+   "size": 1,
+   "align": 1
+  },
+  "unsigned int": {
+   "format": "0x8004",
+   "size": 4,
+   "align": 4,
+   "hash": "0x94e0eb06"
+  },
+  "unsigned long long": {
+   "format": "0x10004",
+   "size": 8,
+   "align": 8
+  },
+  "unsigned short": {
+   "format": "0x4004",
+   "size": 2,
+   "align": 2
+  },
+  "void": {}
+ }
+}

@@ -1,0 +1,18 @@
+<class name='hkaFootstepAnalysisInfo' version='1' signature='0x92d00fb7' parent='hkReferencedObject'>
+	<members>
+		<member name='name' offset='16' vtype='TYPE_ARRAY' vsubtype='TYPE_CHAR' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nameStrike' offset='32' vtype='TYPE_ARRAY' vsubtype='TYPE_CHAR' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nameLift' offset='48' vtype='TYPE_ARRAY' vsubtype='TYPE_CHAR' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nameLock' offset='64' vtype='TYPE_ARRAY' vsubtype='TYPE_CHAR' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nameUnlock' offset='80' vtype='TYPE_ARRAY' vsubtype='TYPE_CHAR' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='minPos' offset='96' vtype='TYPE_ARRAY' vsubtype='TYPE_REAL' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='maxPos' offset='112' vtype='TYPE_ARRAY' vsubtype='TYPE_REAL' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='minVel' offset='128' vtype='TYPE_ARRAY' vsubtype='TYPE_REAL' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='maxVel' offset='144' vtype='TYPE_ARRAY' vsubtype='TYPE_REAL' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='allBonesDown' offset='160' vtype='TYPE_ARRAY' vsubtype='TYPE_REAL' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='anyBonesDown' offset='176' vtype='TYPE_ARRAY' vsubtype='TYPE_REAL' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='posTol' offset='192' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='velTol' offset='196' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='duration' offset='200' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

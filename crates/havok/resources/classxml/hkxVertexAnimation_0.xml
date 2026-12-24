@@ -1,0 +1,8 @@
+<class name='hkxVertexAnimation' version='0' signature='0x27678cb3' parent='hkReferencedObject'>
+	<members>
+		<member name='time' offset='16' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='vertData' ctype='hkxVertexBuffer' offset='24' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='vertexIndexMap' offset='160' vtype='TYPE_ARRAY' vsubtype='TYPE_INT32' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='componentMap' ctype='hkxVertexAnimationUsageMap' offset='176' vtype='TYPE_ARRAY' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

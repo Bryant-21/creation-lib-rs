@@ -1,0 +1,15 @@
+[package]
+name = "mk_core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+source_vfs = { path = "../source_vfs" }
+rayon = "1"
+sha2 = "0.10"
+serde = { workspace = true, features = ["derive"] }
+tempfile = { workspace = true }
+serde_json = { version = "1.0.145", features = ["preserve_order", "float_roundtrip"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_Storage_FileSystem"] }

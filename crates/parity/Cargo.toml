@@ -1,0 +1,18 @@
+[package]
+name = "parity"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "parity"
+
+[dependencies]
+blake3 = "1"
+esp_authoring_core = { path = "../esp" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+bytes = "1.7"
+tempfile = { workspace = true }

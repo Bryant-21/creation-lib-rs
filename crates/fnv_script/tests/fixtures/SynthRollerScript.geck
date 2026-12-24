@@ -1,0 +1,17 @@
+scn SynthRollerScript
+
+ref rRoller
+
+Begin OnHit
+	set rRoller to this
+	kill rRoller 0
+end
+
+Begin OnStartCombat
+	set rRoller to this
+	kill rRoller 0
+end
+
+Begin OnDeath
+	disable
+end

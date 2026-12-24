@@ -1,0 +1,44 @@
+<class name='hkbCharacter' version='4' signature='0x393e4e8d' parent='hkReferencedObject'>
+	<enums>
+		<enum name='CapabilityTypes' flags='00000000'>
+			<enumitem name='FULL_POSE' value='1'/>
+			<enumitem name='MIRRORING' value='2'/>
+			<enumitem name='DOCKING' value='4'/>
+			<enumitem name='HAND_IK' value='8'/>
+			<enumitem name='CHARACTER_CONTROL' value='16'/>
+			<enumitem name='RAGDOLL' value='32'/>
+			<enumitem name='FOOT_IK' value='64'/>
+			<enumitem name='AI_CONTROL' value='128'/>
+			<enumitem name='BASIC_CAPABILITIES' value='7'/>
+			<enumitem name='PHYSICS_CAPABILITIES' value='120'/>
+			<enumitem name='STANDARD_CAPABILITIES' value='127'/>
+		</enum>
+	</enums>
+	<members>
+		<member name='nearbyCharacters' ctype='hkbCharacter' offset='16' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='userData' offset='32' vtype='TYPE_ULONG' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='currentLod' offset='40' vtype='TYPE_INT16' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='numTracksInLod' offset='42' vtype='TYPE_INT16' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='generatorOutput' offset='48' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='name' offset='56' vtype='TYPE_STRINGPTR' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='ragdollDriver' offset='64' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='ragdollInterface' offset='72' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='characterControllerDriver' offset='80' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='footIkDriver' offset='88' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='handIkDriver' offset='96' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='dockingDriver' offset='104' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='aiControlDriver' offset='112' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='setup' ctype='hkbCharacterSetup' offset='120' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='behaviorGraph' ctype='hkbBehaviorGraph' offset='128' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='projectData' ctype='hkbProjectData' offset='136' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='animationBindingSet' offset='144' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='spatialQueryInterface' offset='152' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='world' offset='160' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='NOT_OWNED | SERIALIZE_IGNORED'/>
+		<member name='boneAttachments' offset='168' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='eventQueue' offset='184' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='characterLuaState' offset='192' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='assetManager' offset='200' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='capabilities' offset='208' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='effectiveCapabilities' offset='212' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

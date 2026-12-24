@@ -1,0 +1,6 @@
+<class name='hknpBSMaterial' version='0' signature='0xdc3a0091' parent='hkReferencedObject'>
+	<members>
+		<member name='uiFilterInfo' offset='16' vtype='TYPE_UINT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='uiMaterialCRC' offset='20' vtype='TYPE_UINT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

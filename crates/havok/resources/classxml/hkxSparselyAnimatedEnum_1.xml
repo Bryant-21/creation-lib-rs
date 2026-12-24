@@ -1,0 +1,5 @@
+<class name='hkxSparselyAnimatedEnum' version='1' signature='0x48650476' parent='hkxSparselyAnimatedInt'>
+	<members>
+		<member name='enum' ctype='hkxEnum' offset='48' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

@@ -1,0 +1,11 @@
+<class name='hknpLodShape' version='1' signature='0xca634210' parent='hknpCompositeShape'>
+	<members>
+		<member name='numLevelsOfDetail' offset='96' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='infos' ctype='hknpLodShapeLevelOfDetailInfo' offset='100' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='8' flags='FLAGS_NONE'/>
+		<member name='shapes' ctype='hknpShape' offset='168' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='8' flags='FLAGS_NONE'/>
+		<member name='shapesMemorySizes' offset='232' vtype='TYPE_UINT32' vsubtype='TYPE_VOID' arrsize='8' flags='FLAGS_NONE'/>
+		<member name='indexCurrentShapeOnSpu' offset='264' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='currentShapePpuAddress' ctype='hknpShape' offset='272' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='maximumAabb' ctype='hkAabb' offset='288' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

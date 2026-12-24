@@ -1,0 +1,6 @@
+<struct name='hkMonitorStreamColorTableColorPair' version='0' signature='0x15892c33'>
+	<members>
+		<member name='colorName' offset='0' vtype='TYPE_STRINGPTR' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='color' offset='8' vtype='TYPE_UINT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</struct>

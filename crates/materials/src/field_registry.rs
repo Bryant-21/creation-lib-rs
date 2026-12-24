@@ -1,0 +1,431 @@
+//! BGSM/BGEM/NIF-shader field tables, shaped like `app_materials::registry` plus `source`.
+//! `SHADER_FIELDS` is the expanded Shader Type + flag bools.
+use serde_json::{Value, json};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Bool,
+    Float,
+    Int,
+    Color3,
+    Str,
+    Dropdown,
+    TexturePath,
+    MaterialPath,
+}
+
+impl Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Bool => "bool",
+            Kind::Float => "float",
+            Kind::Int => "int",
+            Kind::Color3 => "color3",
+            Kind::Str => "string",
+            Kind::Dropdown => "dropdown",
+            Kind::TexturePath => "texture_path",
+            Kind::MaterialPath => "material_path",
+        }
+    }
+
+    pub fn default_value(self) -> Value {
+        match self {
+            Kind::Bool => json!(false),
+            Kind::Float => json!(0.0),
+            Kind::Int | Kind::Dropdown => json!(0),
+            Kind::Color3 => json!([1.0, 1.0, 1.0]),
+            Kind::Str | Kind::TexturePath | Kind::MaterialPath => json!(""),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Header,
+    Bgsm,
+    Bgem,
+    ShaderNif,
+}
+
+impl Source {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Source::Header => "header",
+            Source::Bgsm => "bgsm",
+            Source::Bgem => "bgem",
+            Source::ShaderNif => "shader_nif",
+        }
+    }
+}
+
+/// Version visibility rule (`_v_lt` ... `_v_eq`); `Always` means no rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    Always,
+    Lt(i32),
+    Le(i32),
+    Gt(i32),
+    Ge(i32),
+    Eq(i32),
+}
+
+impl Gate {
+    pub fn visible(self, version: i32) -> bool {
+        match self {
+            Gate::Always => true,
+            Gate::Lt(n) => version < n,
+            Gate::Le(n) => version <= n,
+            Gate::Gt(n) => version > n,
+            Gate::Ge(n) => version >= n,
+            Gate::Eq(n) => version == n,
+        }
+    }
+
+    pub fn rule(self) -> Option<(&'static str, i32)> {
+        match self {
+            Gate::Always => None,
+            Gate::Lt(n) => Some(("lt", n)),
+            Gate::Le(n) => Some(("le", n)),
+            Gate::Gt(n) => Some(("gt", n)),
+            Gate::Ge(n) => Some(("ge", n)),
+            Gate::Eq(n) => Some(("eq", n)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct FieldDef {
+    pub name: &'static str,
+    pub attr: &'static str,
+    pub kind: Kind,
+    pub source: Source,
+    pub gate: Gate,
+    pub depends_on: Option<&'static str>,
+    pub dropdown_items: &'static [&'static str],
+}
+
+pub static GENERAL_FIELDS: &[FieldDef] = &[
+    FieldDef { name: "Tile U", attr: "tile_u", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Tile V", attr: "tile_v", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Offset U", attr: "u_offset", kind: Kind::Float, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Offset V", attr: "v_offset", kind: Kind::Float, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Scale U", attr: "u_scale", kind: Kind::Float, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Scale V", attr: "v_scale", kind: Kind::Float, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Alpha", attr: "alpha", kind: Kind::Float, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Alpha Blend Mode", attr: "alpha_blend_mode0", kind: Kind::Dropdown, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &["Unknown", "None", "Standard", "Additive", "Multiplicative"] },
+    FieldDef { name: "Alpha Test Reference", attr: "alpha_test_ref", kind: Kind::Int, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Alpha Test", attr: "alpha_test", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Z Buffer Write", attr: "zbuffer_write", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Z Buffer Test", attr: "zbuffer_test", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Screen Space Reflections", attr: "ssr", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Wetness Control SSR", attr: "wet_ssr", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Decal", attr: "decal", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Two Sided", attr: "two_sided", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Decal No Fade", attr: "decal_nofade", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Non Occluder", attr: "non_occluder", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Refraction", attr: "refraction", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Refraction Falloff", attr: "refraction_falloff", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: Some("refraction"), dropdown_items: &[] },
+    FieldDef { name: "Refraction Power", attr: "refraction_power", kind: Kind::Float, source: Source::Header, gate: Gate::Always, depends_on: Some("refraction"), dropdown_items: &[] },
+    FieldDef { name: "Environment Mapping", attr: "env_mapping", kind: Kind::Bool, source: Source::Header, gate: Gate::Lt(10), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Environment Mask Scale", attr: "env_mapping_mask_scale", kind: Kind::Float, source: Source::Header, gate: Gate::Lt(10), depends_on: Some("env_mapping"), dropdown_items: &[] },
+    FieldDef { name: "Depth Bias", attr: "depth_bias", kind: Kind::Bool, source: Source::Header, gate: Gate::Ge(10), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Grayscale To Palette Color", attr: "grayscale_to_palette_color", kind: Kind::Bool, source: Source::Header, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Mask Writes", attr: "mask_writes", kind: Kind::Int, source: Source::Header, gate: Gate::Ge(6), depends_on: None, dropdown_items: &[] },
+];
+
+pub static MATERIAL_FIELDS: &[FieldDef] = &[
+    FieldDef { name: "Diffuse", attr: "DiffuseTexture", kind: Kind::TexturePath, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Normal", attr: "NormalTexture", kind: Kind::TexturePath, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Smooth Spec", attr: "SmoothSpecTexture", kind: Kind::TexturePath, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Greyscale", attr: "GreyscaleTexture", kind: Kind::TexturePath, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Environment", attr: "EnvmapTexture", kind: Kind::TexturePath, source: Source::Bgsm, gate: Gate::Le(2), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Glow", attr: "GlowTexture", kind: Kind::TexturePath, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Inner Layer", attr: "InnerLayerTexture", kind: Kind::TexturePath, source: Source::Bgsm, gate: Gate::Le(2), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Wrinkles", attr: "WrinklesTexture", kind: Kind::TexturePath, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Displacement", attr: "DisplacementTexture", kind: Kind::TexturePath, source: Source::Bgsm, gate: Gate::Le(2), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Specular", attr: "SpecularTexture", kind: Kind::TexturePath, source: Source::Bgsm, gate: Gate::Gt(2), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Lighting", attr: "LightingTexture", kind: Kind::TexturePath, source: Source::Bgsm, gate: Gate::Gt(2), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Flow", attr: "FlowTexture", kind: Kind::TexturePath, source: Source::Bgsm, gate: Gate::Gt(2), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Distance Field Alpha", attr: "DistanceFieldAlphaTexture", kind: Kind::TexturePath, source: Source::Bgsm, gate: Gate::Gt(2), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Enable Editor Alpha Ref", attr: "EnableEditorAlphaRef", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Rim Lighting", attr: "RimLighting", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Lt(8), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Rim Power", attr: "RimPower", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Lt(8), depends_on: Some("RimLighting"), dropdown_items: &[] },
+    FieldDef { name: "Backlight Power", attr: "BackLightPower", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Lt(8), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Subsurface Lighting", attr: "SubsurfaceLighting", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Lt(8), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Subsurface Lighting Rolloff", attr: "SubsurfaceLightingRolloff", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Lt(8), depends_on: Some("SubsurfaceLighting"), dropdown_items: &[] },
+    FieldDef { name: "Translucency", attr: "Translucency", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Ge(8), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Transl. Thick Object", attr: "TranslucencyThickObject", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Ge(8), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Transl. Alb+Subsurf Color", attr: "TranslucencyMixAlbedoWithSubsurfaceColor", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Ge(8), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Transl. Subsurface Color", attr: "TranslucencySubsurfaceColor", kind: Kind::Color3, source: Source::Bgsm, gate: Gate::Ge(8), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Transl. Transmissive Scale", attr: "TranslucencyTransmissiveScale", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Ge(8), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Transl. Turbulence", attr: "TranslucencyTurbulence", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Ge(8), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Specular Enabled", attr: "SpecularEnabled", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Specular Color", attr: "SpecularColor", kind: Kind::Color3, source: Source::Bgsm, gate: Gate::Always, depends_on: Some("SpecularEnabled"), dropdown_items: &[] },
+    FieldDef { name: "Specular Multiplier", attr: "SpecularMult", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Always, depends_on: Some("SpecularEnabled"), dropdown_items: &[] },
+    FieldDef { name: "Smoothness", attr: "Smoothness", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Fresnel Power", attr: "FresnelPower", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Wet Spec Scale", attr: "WetnessControlSpecScale", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Wet Spec Power Scale", attr: "WetnessControlSpecPowerScale", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Wet Spec Min Var", attr: "WetnessControlSpecMinvar", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Wet Env Map Scale", attr: "WetnessControlEnvMapScale", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Lt(10), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Wet Fresnel Power", attr: "WetnessControlFresnelPower", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Wet Metalness", attr: "WetnessControlMetalness", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "PBR", attr: "PBR", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Ge(20), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Custom Porosity", attr: "CustomPorosity", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Ge(20), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Porosity Value", attr: "PorosityValue", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Ge(20), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Root Material Path", attr: "RootMaterialPath", kind: Kind::MaterialPath, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Aniso Lighting", attr: "AnisoLighting", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Emittance Enabled", attr: "EmitEnabled", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Emittance Color", attr: "EmittanceColor", kind: Kind::Color3, source: Source::Bgsm, gate: Gate::Always, depends_on: Some("EmitEnabled"), dropdown_items: &[] },
+    FieldDef { name: "Emittance Multiplier", attr: "EmittanceMult", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Always, depends_on: Some("EmitEnabled"), dropdown_items: &[] },
+    FieldDef { name: "Model Space Normals", attr: "ModelSpaceNormals", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "External Emittance", attr: "ExternalEmittance", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Lum Emittance", attr: "LumEmittance", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Ge(12), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Adaptative Emissive", attr: "UseAdaptativeEmissive", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Ge(13), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Adapt. Em. Exposure Offset", attr: "AdaptativeEmissive_ExposureOffset", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Ge(13), depends_on: Some("UseAdaptativeEmissive"), dropdown_items: &[] },
+    FieldDef { name: "Adapt. Em. Final Exposure Min", attr: "AdaptativeEmissive_FinalExposureMin", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Ge(13), depends_on: Some("UseAdaptativeEmissive"), dropdown_items: &[] },
+    FieldDef { name: "Adapt. Em. Final Exposure Max", attr: "AdaptativeEmissive_FinalExposureMax", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Ge(13), depends_on: Some("UseAdaptativeEmissive"), dropdown_items: &[] },
+    FieldDef { name: "Back Lighting", attr: "BackLighting", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Lt(8), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Receive Shadows", attr: "ReceiveShadows", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Hide Secret", attr: "HideSecret", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Cast Shadows", attr: "CastShadows", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Dissolve Fade", attr: "DissolveFade", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Assume Shadowmask", attr: "AssumeShadowmask", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Glowmap", attr: "Glowmap", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Environment Map Window", attr: "EnvironmentMappingWindow", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Lt(7), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Environment Map Eye", attr: "EnvironmentMappingEye", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Lt(7), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Hair", attr: "Hair", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Hair Tint Color", attr: "HairTintColor", kind: Kind::Color3, source: Source::Bgsm, gate: Gate::Always, depends_on: Some("Hair"), dropdown_items: &[] },
+    FieldDef { name: "Tree", attr: "Tree", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Facegen", attr: "Facegen", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Skin Tint", attr: "SkinTint", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Tessellate", attr: "Tessellate", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Displacement Tex Bias", attr: "DisplacementTextureBias", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Lt(3), depends_on: Some("Tessellate"), dropdown_items: &[] },
+    FieldDef { name: "Displacement Tex Scale", attr: "DisplacementTextureScale", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Lt(3), depends_on: Some("Tessellate"), dropdown_items: &[] },
+    FieldDef { name: "Tessellation PN Scale", attr: "TessellationPnScale", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Lt(3), depends_on: Some("Tessellate"), dropdown_items: &[] },
+    FieldDef { name: "Tessellation Base Factor", attr: "TessellationBaseFactor", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Lt(3), depends_on: Some("Tessellate"), dropdown_items: &[] },
+    FieldDef { name: "Tessellation Fade Distance", attr: "TessellationFadeDistance", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Lt(3), depends_on: Some("Tessellate"), dropdown_items: &[] },
+    FieldDef { name: "Grayscale To Palette Scale", attr: "GrayscaleToPaletteScale", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Skew Specular Alpha", attr: "SkewSpecularAlpha", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Ge(1), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Terrain", attr: "Terrain", kind: Kind::Bool, source: Source::Bgsm, gate: Gate::Ge(3), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Unk Int 1 BGSM", attr: "UnkInt1", kind: Kind::Int, source: Source::Bgsm, gate: Gate::Eq(3), depends_on: Some("Terrain"), dropdown_items: &[] },
+    FieldDef { name: "Terrain Threshold Falloff", attr: "TerrainThresholdFalloff", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Ge(3), depends_on: Some("Terrain"), dropdown_items: &[] },
+    FieldDef { name: "Terrain Tiling Distance", attr: "TerrainTilingDistance", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Ge(3), depends_on: Some("Terrain"), dropdown_items: &[] },
+    FieldDef { name: "Terrain Rotation Angle", attr: "TerrainRotationAngle", kind: Kind::Float, source: Source::Bgsm, gate: Gate::Ge(3), depends_on: Some("Terrain"), dropdown_items: &[] },
+];
+
+pub static EFFECT_FIELDS: &[FieldDef] = &[
+    FieldDef { name: "Base Texture", attr: "BaseTexture", kind: Kind::TexturePath, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Grayscale Texture", attr: "GrayscaleTexture", kind: Kind::TexturePath, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Envmap Texture", attr: "EnvmapTexture", kind: Kind::TexturePath, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Normal Texture", attr: "NormalTexture", kind: Kind::TexturePath, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Envmap Mask Texture", attr: "EnvmapMaskTexture", kind: Kind::TexturePath, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Specular Texture", attr: "SpecularTexture", kind: Kind::TexturePath, source: Source::Bgem, gate: Gate::Ge(11), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Lighting Texture", attr: "LightingTexture", kind: Kind::TexturePath, source: Source::Bgem, gate: Gate::Ge(11), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Glow Texture", attr: "GlowTexture", kind: Kind::TexturePath, source: Source::Bgem, gate: Gate::Ge(11), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Glass Roughness Scratch", attr: "GlassRoughnessScratch", kind: Kind::TexturePath, source: Source::Bgem, gate: Gate::Ge(21), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Glass Dirt Overlay", attr: "GlassDirtOverlay", kind: Kind::TexturePath, source: Source::Bgem, gate: Gate::Ge(21), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Glass Enabled", attr: "GlassEnabled", kind: Kind::Bool, source: Source::Bgem, gate: Gate::Ge(21), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Glass Fresnel Color", attr: "GlassFresnelColor", kind: Kind::Color3, source: Source::Bgem, gate: Gate::Ge(21), depends_on: Some("GlassEnabled"), dropdown_items: &[] },
+    FieldDef { name: "Glass Blur Scale Base", attr: "GlassBlurScaleBase", kind: Kind::Float, source: Source::Bgem, gate: Gate::Ge(21), depends_on: Some("GlassEnabled"), dropdown_items: &[] },
+    FieldDef { name: "Glass Blur Scale Factor", attr: "GlassBlurScaleFactor", kind: Kind::Float, source: Source::Bgem, gate: Gate::Ge(22), depends_on: Some("GlassEnabled"), dropdown_items: &[] },
+    FieldDef { name: "Glass Refraction Scale Base", attr: "GlassRefractionScaleBase", kind: Kind::Float, source: Source::Bgem, gate: Gate::Ge(21), depends_on: Some("GlassEnabled"), dropdown_items: &[] },
+    FieldDef { name: "Env Mapping", attr: "EnvironmentMapping", kind: Kind::Bool, source: Source::Bgem, gate: Gate::Ge(10), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Env Mapping Mask Scale", attr: "EnvironmentMappingMaskScale", kind: Kind::Float, source: Source::Bgem, gate: Gate::Ge(10), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Blood Enabled", attr: "BloodEnabled", kind: Kind::Bool, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Effect Lighting Enabled", attr: "EffectLightingEnabled", kind: Kind::Bool, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Falloff Enabled", attr: "FalloffEnabled", kind: Kind::Bool, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Falloff Color Enabled", attr: "FalloffColorEnabled", kind: Kind::Bool, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Grayscale To Palette Alpha", attr: "GrayscaleToPaletteAlpha", kind: Kind::Bool, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Soft Enabled", attr: "SoftEnabled", kind: Kind::Bool, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Base Color", attr: "BaseColor", kind: Kind::Color3, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Base Color Scale", attr: "BaseColorScale", kind: Kind::Float, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Falloff Start Angle", attr: "FalloffStartAngle", kind: Kind::Float, source: Source::Bgem, gate: Gate::Always, depends_on: Some("FalloffEnabled"), dropdown_items: &[] },
+    FieldDef { name: "Falloff Stop Angle", attr: "FalloffStopAngle", kind: Kind::Float, source: Source::Bgem, gate: Gate::Always, depends_on: Some("FalloffEnabled"), dropdown_items: &[] },
+    FieldDef { name: "Falloff Start Opacity", attr: "FalloffStartOpacity", kind: Kind::Float, source: Source::Bgem, gate: Gate::Always, depends_on: Some("FalloffEnabled"), dropdown_items: &[] },
+    FieldDef { name: "Falloff Stop Opacity", attr: "FalloffStopOpacity", kind: Kind::Float, source: Source::Bgem, gate: Gate::Always, depends_on: Some("FalloffEnabled"), dropdown_items: &[] },
+    FieldDef { name: "Lighting Influence", attr: "LightingInfluence", kind: Kind::Float, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Envmap Min LOD", attr: "EnvmapMinLOD", kind: Kind::Int, source: Source::Bgem, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Soft Depth", attr: "SoftDepth", kind: Kind::Float, source: Source::Bgem, gate: Gate::Always, depends_on: Some("SoftEnabled"), dropdown_items: &[] },
+    FieldDef { name: "Emit Color", attr: "EmittanceColor", kind: Kind::Color3, source: Source::Bgem, gate: Gate::Ge(11), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Adaptative Em. Exposure Offset", attr: "AdaptativeEmissive_ExposureOffset", kind: Kind::Float, source: Source::Bgem, gate: Gate::Ge(15), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Adaptative Em. Final Exp. Min", attr: "AdaptativeEmissive_FinalExposureMin", kind: Kind::Float, source: Source::Bgem, gate: Gate::Ge(15), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Adaptative Em. Final Exp. Max", attr: "AdaptativeEmissive_FinalExposureMax", kind: Kind::Float, source: Source::Bgem, gate: Gate::Ge(15), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Effect Glowmap", attr: "Glowmap", kind: Kind::Bool, source: Source::Bgem, gate: Gate::Ge(16), depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Effect PBR Specular", attr: "EffectPbrSpecular", kind: Kind::Bool, source: Source::Bgem, gate: Gate::Ge(20), depends_on: None, dropdown_items: &[] },
+];
+
+pub static SHADER_FIELDS: &[FieldDef] = &[
+    FieldDef { name: "Shader Type", attr: "nif_shader_type", kind: Kind::Dropdown, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &["Default", "Environment Map", "Glow Shader", "Parallax", "Facegen", "Skin Tint", "Hair Tint", "Parallax Occ", "Multitexture Landscape", "LOD Landscape", "Snow", "MultiLayer Parallax", "Tree Anim", "LOD Objects", "Sparkle Snow", "LOD Objects HD", "Eye Envmap", "Cloud", "LOD Landscape Noise", "Multitex Landscape LOD Blend", "FO4 Dismemberment"] },
+    FieldDef { name: "Specular", attr: "nif_sf1_specular", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Skinned", attr: "nif_sf1_skinned", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Temp Refraction", attr: "nif_sf1_temp_refraction", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Vertex Alpha", attr: "nif_sf1_vertex_alpha", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "GS To Palette Color", attr: "nif_sf1_gs_to_palette_color", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "GS To Palette Alpha", attr: "nif_sf1_gs_to_palette_alpha", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Use Falloff", attr: "nif_sf1_use_falloff", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Environment Mapping", attr: "nif_sf1_environment_mapping", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "RGB Falloff", attr: "nif_sf1_rgb_falloff", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Cast Shadows", attr: "nif_sf1_cast_shadows", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Face", attr: "nif_sf1_face", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "UI Mask Rects", attr: "nif_sf1_ui_mask_rects", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Model Space Normals", attr: "nif_sf1_model_space_normals", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Non Projective Shadows", attr: "nif_sf1_non_projective_shadows", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Landscape", attr: "nif_sf1_landscape", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Refraction", attr: "nif_sf1_refraction", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Fire Refraction", attr: "nif_sf1_fire_refraction", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Eye Env Mapping", attr: "nif_sf1_eye_env_mapping", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Hair", attr: "nif_sf1_hair", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Screendoor Alpha Fade", attr: "nif_sf1_screendoor_alpha_fade", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Localmap Hide Secret", attr: "nif_sf1_localmap_hide_secret", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Skin Tint", attr: "nif_sf1_skin_tint", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Own Emit", attr: "nif_sf1_own_emit", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Projected UV", attr: "nif_sf1_projected_uv", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Multiple Textures", attr: "nif_sf1_multiple_textures", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Tessellate", attr: "nif_sf1_tessellate", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Decal", attr: "nif_sf1_decal", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Dynamic Decal", attr: "nif_sf1_dynamic_decal", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Character Lighting", attr: "nif_sf1_character_lighting", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "External Emittance", attr: "nif_sf1_external_emittance", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Soft Effect", attr: "nif_sf1_soft_effect", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "ZBuffer Test", attr: "nif_sf1_zbuffer_test", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "ZBuffer Write", attr: "nif_sf2_zbuffer_write", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "LOD Landscape", attr: "nif_sf2_lod_landscape", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "LOD Objects", attr: "nif_sf2_lod_objects", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "No Fade", attr: "nif_sf2_no_fade", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Double Sided", attr: "nif_sf2_double_sided", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Vertex Colors", attr: "nif_sf2_vertex_colors", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Glow Map", attr: "nif_sf2_glow_map", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Transform Changed", attr: "nif_sf2_transform_changed", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Dismemberment Meatcuff", attr: "nif_sf2_dismemberment_meatcuff", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Tint", attr: "nif_sf2_tint", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Grass Vertex Lighting", attr: "nif_sf2_grass_vertex_lighting", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Grass Uniform Scale", attr: "nif_sf2_grass_uniform_scale", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Grass Fit Slope", attr: "nif_sf2_grass_fit_slope", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Grass Billboard", attr: "nif_sf2_grass_billboard", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "No LOD Land Blend", attr: "nif_sf2_no_lod_land_blend", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Dismemberment", attr: "nif_sf2_dismemberment", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Wireframe", attr: "nif_sf2_wireframe", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Weapon Blood", attr: "nif_sf2_weapon_blood", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Hide On Local Map", attr: "nif_sf2_hide_on_local_map", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Premult Alpha", attr: "nif_sf2_premult_alpha", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "VATS Target", attr: "nif_sf2_vats_target", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Anisotropic Lighting", attr: "nif_sf2_anisotropic_lighting", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Skew Specular Alpha", attr: "nif_sf2_skew_specular_alpha", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Menu Screen", attr: "nif_sf2_menu_screen", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Multi Layer Parallax", attr: "nif_sf2_multi_layer_parallax", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Alpha Test", attr: "nif_sf2_alpha_test", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Gradient Remap", attr: "nif_sf2_gradient_remap", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "VATS Target Draw All", attr: "nif_sf2_vats_target_draw_all", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Pipboy Screen", attr: "nif_sf2_pipboy_screen", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Tree Anim", attr: "nif_sf2_tree_anim", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Effect Lighting", attr: "nif_sf2_effect_lighting", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+    FieldDef { name: "Refraction Writes Depth", attr: "nif_sf2_refraction_writes_depth", kind: Kind::Bool, source: Source::ShaderNif, gate: Gate::Always, depends_on: None, dropdown_items: &[] },
+];
+
+pub static BSLIGHTING_SHADER_TYPES: &[&str] = &[
+    "Default",
+    "Environment Map",
+    "Glow Shader",
+    "Parallax",
+    "Facegen",
+    "Skin Tint",
+    "Hair Tint",
+    "Parallax Occ",
+    "Multitexture Landscape",
+    "LOD Landscape",
+    "Snow",
+    "MultiLayer Parallax",
+    "Tree Anim",
+    "LOD Objects",
+    "Sparkle Snow",
+    "LOD Objects HD",
+    "Eye Envmap",
+    "Cloud",
+    "LOD Landscape Noise",
+    "Multitex Landscape LOD Blend",
+    "FO4 Dismemberment",
+];
+
+pub static F4_SHADER_FLAGS_1: &[(&str, u32)] = &[
+    ("Specular", 0),
+    ("Skinned", 1),
+    ("Temp_Refraction", 2),
+    ("Vertex_Alpha", 3),
+    ("GS_To_Palette_Color", 4),
+    ("GS_To_Palette_Alpha", 5),
+    ("Use_Falloff", 6),
+    ("Environment_Mapping", 7),
+    ("RGB_Falloff", 8),
+    ("Cast_Shadows", 9),
+    ("Face", 10),
+    ("UI_Mask_Rects", 11),
+    ("Model_Space_Normals", 12),
+    ("Non_Projective_Shadows", 13),
+    ("Landscape", 14),
+    ("Refraction", 15),
+    ("Fire_Refraction", 16),
+    ("Eye_Env_Mapping", 17),
+    ("Hair", 18),
+    ("Screendoor_Alpha_Fade", 19),
+    ("Localmap_Hide_Secret", 20),
+    ("Skin_Tint", 21),
+    ("Own_Emit", 22),
+    ("Projected_UV", 23),
+    ("Multiple_Textures", 24),
+    ("Tessellate", 25),
+    ("Decal", 26),
+    ("Dynamic_Decal", 27),
+    ("Character_Lighting", 28),
+    ("External_Emittance", 29),
+    ("Soft_Effect", 30),
+    ("ZBuffer_Test", 31),
+];
+
+pub static F4_SHADER_FLAGS_2: &[(&str, u32)] = &[
+    ("ZBuffer_Write", 0),
+    ("LOD_Landscape", 1),
+    ("LOD_Objects", 2),
+    ("No_Fade", 3),
+    ("Double_Sided", 4),
+    ("Vertex_Colors", 5),
+    ("Glow_Map", 6),
+    ("Transform_Changed", 7),
+    ("Dismemberment_Meatcuff", 8),
+    ("Tint", 9),
+    ("Grass_Vertex_Lighting", 10),
+    ("Grass_Uniform_Scale", 11),
+    ("Grass_Fit_Slope", 12),
+    ("Grass_Billboard", 13),
+    ("No_LOD_Land_Blend", 14),
+    ("Dismemberment", 15),
+    ("Wireframe", 16),
+    ("Weapon_Blood", 17),
+    ("Hide_On_Local_Map", 18),
+    ("Premult_Alpha", 19),
+    ("VATS_Target", 20),
+    ("Anisotropic_Lighting", 21),
+    ("Skew_Specular_Alpha", 22),
+    ("Menu_Screen", 23),
+    ("Multi_Layer_Parallax", 24),
+    ("Alpha_Test", 25),
+    ("Gradient_Remap", 26),
+    ("VATS_Target_Draw_All", 27),
+    ("Pipboy_Screen", 28),
+    ("Tree_Anim", 29),
+    ("Effect_Lighting", 30),
+    ("Refraction_Writes_Depth", 31),
+];
+
+/// `FIELD_BY_ATTR`: later tables win on duplicate attrs.
+pub fn all_fields() -> impl Iterator<Item = &'static FieldDef> {
+    GENERAL_FIELDS
+        .iter()
+        .chain(MATERIAL_FIELDS)
+        .chain(EFFECT_FIELDS)
+        .chain(SHADER_FIELDS)
+}
+
+pub fn field_by_attr(attr: &str) -> Option<&'static FieldDef> {
+    all_fields().filter(|f| f.attr == attr).last()
+}

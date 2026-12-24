@@ -1,0 +1,27 @@
+<class name='hkbCustomTestGeneratorNestedTypesBase' version='0' signature='0x5645dad0' parent='hkbCustomTestGeneratorComplexTypes'>
+	<members>
+		<member name='nestedTypeHkbGeneratorPtr' ctype='hkbGenerator' offset='384' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeHkbGeneratorRefPtr' ctype='hkbGenerator' offset='392' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeHkbModifierPtr' ctype='hkbModifier' offset='400' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeHkbModifierRefPtr' ctype='hkbModifier' offset='408' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeHkbCustomIdSelectorPtr' ctype='hkbCustomIdSelector' offset='416' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeHkbCustomIdSelectorRefPtr' ctype='hkbCustomIdSelector' offset='424' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayBool' offset='432' vtype='TYPE_ARRAY' vsubtype='TYPE_BOOL' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkBool' offset='448' vtype='TYPE_ARRAY' vsubtype='TYPE_BOOL' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayCString' offset='464' vtype='TYPE_ARRAY' vsubtype='TYPE_CSTRING' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkStringPtr' offset='480' vtype='TYPE_ARRAY' vsubtype='TYPE_STRINGPTR' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkInt8' offset='496' vtype='TYPE_ARRAY' vsubtype='TYPE_INT8' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkInt16' offset='512' vtype='TYPE_ARRAY' vsubtype='TYPE_INT16' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkInt32' offset='528' vtype='TYPE_ARRAY' vsubtype='TYPE_INT32' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkUint8' offset='544' vtype='TYPE_ARRAY' vsubtype='TYPE_UINT8' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkUint16' offset='560' vtype='TYPE_ARRAY' vsubtype='TYPE_UINT16' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkUint32' offset='576' vtype='TYPE_ARRAY' vsubtype='TYPE_UINT32' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkReal' offset='592' vtype='TYPE_ARRAY' vsubtype='TYPE_REAL' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkbGeneratorPtr' ctype='hkbGenerator' offset='608' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkbGeneratorRefPtr' ctype='hkbGenerator' offset='624' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkbModifierPtr' ctype='hkbModifier' offset='640' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkbModifierRefPtr' ctype='hkbModifier' offset='656' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkbCustomIdSelectorPtr' ctype='hkbCustomIdSelector' offset='672' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='nestedTypeArrayHkbCustomIdSelectorRefPtr' ctype='hkbCustomIdSelector' offset='688' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

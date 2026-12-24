@@ -1,0 +1,10 @@
+[package]
+name = "tool_window"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+mk_core = { path = "../mk_core" }
+serde_json = { version = "1.0.145", features = ["preserve_order", "float_roundtrip"] }
+ui_kit = { path = "../ui_kit" }

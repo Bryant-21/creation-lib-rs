@@ -1,0 +1,17 @@
+<struct name='hkbWorldFromModelModeData' version='0' signature='0xa3af8783'>
+	<enums>
+		<enum name='WorldFromModelMode' flags='00000000'>
+			<enumitem name='WORLD_FROM_MODEL_MODE_USE_OLD' value='0'/>
+			<enumitem name='WORLD_FROM_MODEL_MODE_USE_INPUT' value='1'/>
+			<enumitem name='WORLD_FROM_MODEL_MODE_COMPUTE' value='2'/>
+			<enumitem name='WORLD_FROM_MODEL_MODE_NONE' value='3'/>
+			<enumitem name='WORLD_FROM_MODEL_MODE_RAGDOLL' value='4'/>
+		</enum>
+	</enums>
+	<members>
+		<member name='poseMatchingBone0' offset='0' vtype='TYPE_INT16' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='poseMatchingBone1' offset='2' vtype='TYPE_INT16' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='poseMatchingBone2' offset='4' vtype='TYPE_INT16' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='mode' etype='WorldFromModelMode' offset='6' vtype='TYPE_ENUM' vsubtype='TYPE_INT8' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</struct>

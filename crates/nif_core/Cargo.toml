@@ -1,0 +1,34 @@
+[package]
+name = "nif_core_native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "nif_core_native"
+
+[dependencies]
+source_vfs = { path = "../source_vfs" }
+byteorder = "1.5"
+blake3 = "1"
+directxtex_native = { path = "../directxtex" }
+fbx_native = { path = "../fbx" }
+glam = "0.34"
+havok_native = { path = "../havok" }
+materials_native = { path = "../materials" }
+mk_core = { path = "../mk_core" }
+indexmap = { version = "2", features = ["serde"] }
+meshopt = "0.6.2"
+once_cell = "1"
+rustc-hash = "2"
+regex = "1"
+roxmltree = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+serde-saphyr = { workspace = true }
+thiserror = { workspace = true }
+
+[build-dependencies]
+roxmltree = "0.20"
+
+[dev-dependencies]
+tempfile = { workspace = true }

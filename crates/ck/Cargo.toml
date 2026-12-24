@@ -1,0 +1,27 @@
+[package]
+name = "ck_native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "ck_native"
+crate-type = ["rlib"]
+
+[dependencies]
+source_vfs = { path = "../source_vfs" }
+esp_authoring_core = { path = "../esp" }
+havok_native       = { path = "../havok" }
+mk_core            = { path = "../mk_core" }
+rayon              = "1"
+regex              = "1"
+serde              = { workspace = true, features = ["derive"] }
+serde_json         = { workspace = true, features = ["preserve_order"] }
+sha2               = "0.10"
+tempfile           = { workspace = true }
+thiserror          = { workspace = true }
+
+[dev-dependencies]
+bytes          = "1.7"
+serde-saphyr   = { workspace = true }
+smol_str       = "0.3"
+tempfile       = { workspace = true }

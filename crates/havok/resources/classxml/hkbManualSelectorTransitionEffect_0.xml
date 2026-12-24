@@ -1,0 +1,11 @@
+<class name='hkbManualSelectorTransitionEffect' version='0' signature='0x9c02b0c0' parent='hkbTransitionEffect'>
+	<members>
+		<member name='transitionEffects' ctype='hkbTransitionEffect' offset='168' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='selectedIndex' offset='184' vtype='TYPE_UINT8' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='indexSelector' ctype='hkbCustomIdSelector' offset='192' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='currentTransitionEffectIndex' offset='200' vtype='TYPE_UINT8' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='currentTransitionEffect' offset='208' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='parentStateMachine' offset='216' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='referenceBehavior' offset='224' vtype='TYPE_POINTER' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+	</members>
+</class>

@@ -1,0 +1,43 @@
+scn SynthBlastBugScript
+
+; Converter test script: a bug that bursts when set alight or badly hurt, and
+; counts itself off on a quest when it dies. The form, quest and variable names
+; are the record names the converter's callback binding recognises.
+
+ref bug
+int burstDone
+int bugCounter
+int iScorched
+
+begin OnHitWith ExplodesGasTrapsOnHit
+
+	if GetHealthPercentage <= .5
+		set iScorched to 1
+	endif
+
+	if burstDone == 0 && getdead == 0
+		if GetHealthPercentage <= .1
+			placeatme NellisAntExplosion
+			set burstDone to 1
+		endif
+	endif
+end
+
+begin OnDeath
+	set vfreeformnellis.iAntCount to vfreeformnellis.iAntCount + 1
+	if vfreeformnellis.iAntCount == 15 && GetObjectiveCompleted VNellisInfestation 20 == 0
+		setObjectiveCompleted VNellisInfestation 20 1
+		if GetObjectiveCompleted VNellisInfestation 15 == 1
+			set VFreeformNellis.iInfestation to 1
+			setObjectiveDisplayed VNellisInfestation 45 1
+		endif
+		if GetObjectiveCompleted VNellisInfestation 35 == 0
+			setObjectiveDisplayed VNellisInfestation 35 0
+		endif
+	endif
+
+	if burstDone == 0 && iScorched == 1
+		placeatme NellisAntExplosion
+		set burstDone to 1
+	endif
+end

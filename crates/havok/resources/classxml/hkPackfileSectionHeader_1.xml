@@ -1,0 +1,14 @@
+<struct name='hkPackfileSectionHeader' version='1' signature='0xc6ef4461'>
+	<members>
+		<member name='sectionTag' offset='0' vtype='TYPE_CHAR' vsubtype='TYPE_VOID' arrsize='19' flags='FLAGS_NONE'/>
+		<member name='nullByte' offset='19' vtype='TYPE_CHAR' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='absoluteDataStart' offset='20' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='localFixupsOffset' offset='24' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='globalFixupsOffset' offset='28' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='virtualFixupsOffset' offset='32' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='exportsOffset' offset='36' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='importsOffset' offset='40' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='endOffset' offset='44' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='pad' offset='48' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='4' flags='FLAGS_NONE'/>
+	</members>
+</struct>

@@ -1,0 +1,7 @@
+<struct name='hkxMaterialTextureStage' version='1' signature='0xdbda7fbb'>
+	<members>
+		<member name='texture' ctype='hkReferencedObject' offset='0' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='usageHint' etype='TextureType' offset='8' vtype='TYPE_ENUM' vsubtype='TYPE_INT32' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='tcoordChannel' offset='12' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</struct>

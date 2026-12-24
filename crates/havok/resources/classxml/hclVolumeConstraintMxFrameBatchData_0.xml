@@ -1,0 +1,7 @@
+<struct name='hclVolumeConstraintMxFrameBatchData' version='0' signature='0xd5bf326b'>
+	<members>
+		<member name='frameVector' offset='0' vtype='TYPE_VECTOR4' vsubtype='TYPE_VOID' arrsize='16' flags='FLAGS_NONE'/>
+		<member name='particleIndex' offset='256' vtype='TYPE_UINT16' vsubtype='TYPE_VOID' arrsize='16' flags='FLAGS_NONE'/>
+		<member name='weight' offset='288' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='16' flags='FLAGS_NONE'/>
+	</members>
+</struct>

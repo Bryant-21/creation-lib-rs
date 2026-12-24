@@ -1,0 +1,25 @@
+[package]
+name = "toolkit_shell"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+bitflags = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+dear-app = "0.21"
+dear-imgui-rs = { version = "0.21", features = ["freetype"] }
+log = "0.4"
+mk_core = { path = "../mk_core" }
+serde_json = { workspace = true }
+tool_window = { path = "../tool_window" }
+ui_kit = { path = "../ui_kit" }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Console", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+winit = "0.30"
+dear-implot = { version = "0.21", features = ["freetype"] }
+dear-node-editor = { version = "0.21", features = ["freetype"] }
+dear-imgui-cte = "0.21"
+
+[dev-dependencies]
+tempfile = { workspace = true }

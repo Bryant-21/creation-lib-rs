@@ -1,0 +1,7 @@
+<class name='BSiStateTaggingGenerator' version='1' signature='0xc932a82a' parent='hkbGenerator'>
+	<members>
+		<member name='pDefaultGenerator' ctype='hkbGenerator' offset='144' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='ALIGN_16'/>
+		<member name='iStateToSetAs' offset='152' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='iPriority' offset='156' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

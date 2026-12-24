@@ -1,0 +1,10 @@
+<struct name='hkpBallSocketConstraintAtom' version='5' signature='0x6ba88f7a' parent='hkpConstraintAtom'>
+	<members>
+		<member name='solvingMethod' etype='SolvingMethod' offset='2' vtype='TYPE_ENUM' vsubtype='TYPE_UINT8' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='bodiesToNotify' offset='3' vtype='TYPE_UINT8' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='velocityStabilizationFactor' ctype='hkUFloat8' offset='4' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='enableLinearImpulseLimit' offset='5' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='breachImpulse' offset='8' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='inertiaStabilizationFactor' offset='12' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</struct>

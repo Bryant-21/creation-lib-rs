@@ -1,0 +1,1298 @@
+# opcode	name	params (ParamType ids, ? = optional)	parse: D GECK params, M GECK params + message-box numerics,
+# E xNVSE expressions, L xNVSE loop, C xNVSE Call, F xNVSE Function, N no data, U params unknown; short name
+# 0x1000-0x127F: FalloutNV Geck.exe (Fallout3 GECK.exe is the same table up to 0x1236);
+# 0x1400+: xNVSE registration order (CommandTable.cpp AddCommandsV1-V6)
+1000	UnusedFunction0		D	
+1001	GetDistance	4	D	
+1002	AddItem	50,1,1?	D	
+1003	SetEssential	25,1?	D	
+1004	Rotate	8,1	D	
+1005	GetLocked		D	
+1006	GetPos	8	D	
+1007	SetPos	8,2	D	
+1008	GetAngle	8	D	
+1009	SetAngle	8,2	D	
+100A	GetStartingPos	8	D	
+100B	GetStartingAngle	8	D	
+100C	GetSecondsPassed		D	
+100D	Activate	4?,1?	D	
+100E	GetActorValue	5	D	GetAV
+100F	SetActorValue	5,1	D	SetAV
+1010	ModActorValue	5,1	D	ModAV
+1011	SetAtStart		D	
+1012	GetCurrentTime		D	
+1013	PlayGroup	10,1	D	
+1014	LoopGroup	10,1,1	D	
+1015	SkipAnim		D	
+1016	StartCombat	6	D	
+1017	StopCombat		D	
+1018	GetScale		D	
+1019	IsMoving		D	
+101A	IsTurning		D	
+101B	GetLineOfSight	4	D	GetLOS
+101C	AddSpell	7	D	
+101D	RemoveSpell	7	D	
+101E	Cast	11,4	D	
+101F	GetButtonPressed		D	
+1020	GetInSameCell	4	D	
+1021	Enable	1?	D	
+1022	Disable	1?	D	
+1023	GetDisabled		D	
+1024	MenuMode	1?	D	
+1025	PlaceAtMe	21,1?,1?,1?	D	
+1026	PlaySound	12,1?	D	
+1027	GetDisease		D	
+1028	GetVampire		D	
+1029	GetClothingValue		D	
+102A	SameFaction	6	D	
+102B	SameRace	6	D	
+102C	SameSex	6	D	
+102D	GetDetected	6	D	
+102E	GetDead		D	
+102F	GetItemCount	50	D	
+1030	GetGold		D	
+1031	GetSleeping		D	
+1032	GetTalkedToPC		D	
+1033	Say	13,1?,25?,1?,1?	D	
+1034	SayTo	6,13,1?,1?	D	
+1035	GetScriptVariable	4,22	D	
+1036	StartQuest	14	D	
+1037	StopQuest	14	D	
+1038	GetQuestRunning	14	D	GetQR
+1039	SetStage	14,23	D	
+103A	GetStage	14	D	
+103B	GetStageDone	14,23	D	
+103C	GetFactionRankDifference	17,6	D	
+103D	GetAlarmed		D	
+103E	IsRaining		D	
+103F	GetAttacked		D	
+1040	GetIsCreature		D	
+1041	GetLockLevel		D	
+1042	GetShouldAttack	6	D	
+1043	GetInCell	9	D	
+1044	GetIsClass	16	D	
+1045	GetIsRace	15	D	
+1046	GetIsSex	18	D	
+1047	GetInFaction	17	D	
+1048	GetIsID	21	D	
+1049	GetFactionRank	17	D	
+104A	GetGlobalValue	19	D	
+104B	IsSnowing		D	
+104C	GetDisposition	6	D	
+104D	GetRandomPercent		D	
+104E	StreamMusic	0	D	
+104F	GetQuestVariable	14,22	D	
+1050	GetLevel		D	
+1051	GetArmorRating		D	
+1052	RemoveItem	50,1,1?	D	
+1053	ModDisposition	6,1	D	
+1054	GetDeadCount	25	D	
+1055	ShowMap	24,1?	D	
+1056	StartConversation	4,13?,4?,4?,1?,1?	D	
+1057	Drop	3,1	D	
+1058	AddTopic	13	D	
+1059	ShowMessage	49	M	
+105A	SetAlert	1	D	
+105B	GetIsAlerted		D	
+105C	Look	4,1?	D	
+105D	StopLook		D	
+105E	EvaluatePackage		D	evp
+105F	SendAssaultAlarm	6?,17?	D	
+1060	EnablePlayerControls	1?,1?,1?,1?,1?,1?,1?	D	
+1061	DisablePlayerControls	1?,1?,1?,1?,1?,1?,1?	D	
+1062	GetPlayerControlsDisabled	1?,1?,1?,1?,1?,1?,1?	D	
+1063	GetHeadingAngle	4	D	
+1064	PickIdle		D	
+1065	IsWeaponOut		D	
+1066	IsTorchOut		D	
+1067	IsShieldOut		D	
+1068	CreateDetectionEvent	4,1,1?	D	
+1069	IsActionRef	4	D	
+106A	IsFacingUp		D	
+106B	GetKnockedState		D	
+106C	GetWeaponAnimType		D	
+106D	IsWeaponSkillType	5	D	
+106E	GetCurrentAIPackage		D	
+106F	IsWaiting		D	
+1070	IsIdlePlaying		D	
+1071	CompleteQuest	14	D	
+1072	Lock	1?,1?	D	
+1073	UnLock	1?	D	
+1074	GetMinorCrimeCount		D	
+1075	GetMajorCrimeCount		D	
+1076	GetActorAggroRadiusViolated		D	
+1077	GetCrimeKnown	28,6,6	D	
+1078	SetEnemy	17,17,1?,1?	D	
+1079	SetAlly	17,17,1?,1?	D	
+107A	GetCrime	6,28?	D	
+107B	IsGreetingPlayer		D	
+107C	StartMisterSandMan	6	D	
+107D	IsGuard		D	
+107E	StartCannibal	6	D	
+107F	HasBeenEaten		D	
+1080	GetFatiguePercentage		D	GetFatigue
+1081	GetPCIsClass	16	D	
+1082	GetPCIsRace	15	D	
+1083	GetPCIsSex	18	D	
+1084	GetPCInFaction	17	D	
+1085	SameFactionAsPC		D	
+1086	SameRaceAsPC		D	
+1087	SameSexAsPC		D	
+1088	GetIsReference	4	D	
+1089	SetFactionRank	17,1	D	
+108A	ModFactionRank	17,1	D	
+108B	KillActor	6?,1?,1?	D	kill
+108C	ResurrectActor	1?	D	resurrect
+108D	IsTalking		D	
+108E	GetWalkSpeed		D	GetWalk
+108F	GetCurrentAIProcedure		D	
+1090	GetTrespassWarningLevel		D	
+1091	IsTrespassing		D	
+1092	IsInMyOwnedCell		D	
+1093	GetWindSpeed		D	
+1094	GetCurrentWeatherPercent		D	getweatherpct
+1095	GetIsCurrentWeather	33	D	getweather
+1096	IsContinuingPackagePCNear		D	
+1097	AddScriptPackage	29	D	
+1098	RemoveScriptPackage		D	
+1099	CanHaveFlames		D	
+109A	HasFlames		D	
+109B	AddFlames		D	
+109C	RemoveFlames		D	
+109D	GetOpenState		D	
+109E	MoveToMarker	4,2?,2?,2?	D	MoveTo
+109F	GetSitting		D	
+10A0	GetFurnitureMarkerID		D	
+10A1	GetIsCurrentPackage	29	D	
+10A2	IsCurrentFurnitureRef	4	D	
+10A3	IsCurrentFurnitureObj	20	D	
+10A4	SetSize	2	D	CSize
+10A5	RemoveMe	26?	D	
+10A6	DropMe		D	
+10A7	GetFactionReaction	17,17	D	
+10A8	SetFactionReaction	17,17,1	D	
+10A9	ModFactionReaction	17,17,1	D	
+10AA	GetDayOfWeek		D	
+10AB	IgnoreCrime	1	D	
+10AC	GetTalkedToPCParam	6	D	
+10AD	RemoveAllItems	26?,1?,1?	D	
+10AE	WakeUpPC	1?	D	
+10AF	IsPCSleeping		D	
+10B0	IsPCAMurderer		D	
+10B1	SetCombatStyle	30?	D	setcs
+10B2	PlaySound3D	12	D	
+10B3	SelectPlayerSpell	7	D	spspell
+10B4	GetDetectionLevel	6	D	
+10B5	IsActorDetected		D	
+10B6	GetEquipped	50	D	
+10B7	Wait	29	D	
+10B8	StopWaiting	29	D	
+10B9	IsSwimming		D	
+10BA	ScriptEffectElapsedSeconds		D	
+10BB	SetCellPublicFlag	9,1	D	setpublic
+10BC	GetPCSleepHours		D	
+10BD	SetPCSleepHours	1	D	
+10BE	GetAmountSoldStolen		D	
+10BF	ModAmountSoldStolen	1	D	
+10C0	GetIgnoreCrime		D	
+10C1	GetPCExpelled	17	D	
+10C2	SetPCExpelled	17,1	D	
+10C3	GetPCFactionMurder	17	D	
+10C4	SetPCFactionMurder	17,1	D	
+10C5	GetPCEnemyofFaction	17	D	
+10C6	SetPCEnemyofFaction	17,1	D	
+10C7	GetPCFactionAttack	17	D	
+10C8	SetPCFactionAttack	17,1	D	
+10C9	UnusedFunction21		D	
+10CA	UnusedFunction22		D	
+10CB	GetDestroyed		D	
+10CC	SetDestroyed	1	D	
+10CD	GetActionRef		D	getAR
+10CE	GetSelf		D	this
+10CF	GetContainer		D	
+10D0	GetForceRun		D	
+10D1	SetForceRun	1	D	
+10D2	GetForceSneak		D	
+10D3	SetForceSneak	1	D	
+10D4	AdvancePCSkill	5,1	D	AdvSkill
+10D5	AdvancePCLevel		D	AdvLevel
+10D6	HasMagicEffect	31	D	
+10D7	GetDefaultOpen		D	
+10D8	SetDefaultOpen	1	D	
+10D9	ShowClassMenu		D	
+10DA	ShowRaceMenu		D	
+10DB	GetAnimAction		D	
+10DC	ShowNameMenu		D	
+10DD	SetOpenState	1	D	
+10DE	UnusedFunction26		D	
+10DF	IsSpellTarget	11	D	
+10E0	GetVATSMode		D	
+10E1	GetPersuasionNumber		D	
+10E2	GetSandman		D	
+10E3	GetCannibal		D	
+10E4	GetIsClassDefault	16	D	
+10E5	GetClassDefaultMatch		D	
+10E6	GetInCellParam	9,4	D	
+10E7	SetInChargen	1	D	
+10E8	GetCombatTarget		D	
+10E9	GetPackageTarget		D	
+10EA	ShowSpellMaking		D	
+10EB	GetVatsTargetHeight		D	
+10EC	SetGhost	1	D	
+10ED	GetIsGhost		D	
+10EE	EquipItem	3,1?,1?	D	EquipObject
+10EF	UnequipItem	3,1?,1?	D	UnEquipObject
+10F0	SetClass	16	D	
+10F1	SetUnconscious	1	D	
+10F2	GetUnconscious		D	
+10F3	SetRestrained	1	D	
+10F4	GetRestrained		D	
+10F5	ForceFlee	9?,4?	D	Flee
+10F6	GetIsUsedItem	53	D	
+10F7	GetIsUsedItemType	32	D	
+10F8	UnusedFunction9		D	
+10F9	UnusedFunction10		D	
+10FA	UnusedFunction11		D	
+10FB	UnusedFunction12		D	
+10FC	UnusedFunction13		D	
+10FD	UnusedFunction14		D	
+10FE	GetIsPlayableRace		D	
+10FF	GetOffersServicesNow		D	
+1100	GetGameSetting	0	D	GetGS
+1101	StopCombatAlarmOnActor		D	SCAOnActor
+1102	GetUsedItemLevel		D	
+1103	GetUsedItemActivate		D	
+1104	SetWeather	33,1?	D	sw
+1105	ForceTakeCover	6,1	D	TakeCover
+1106	ModBarterGold	1	D	
+1107	SetBarterGold	1	D	
+1108	GetBarterGold		D	
+1109	IsTimePassing		D	
+110A	IsPleasant		D	
+110B	IsCloudy		D	
+110C	TrapUpdate		D	
+110D	SetQuestObject	21,1	D	
+110E	ForceActorValue	5,1	D	ForceAV
+110F	ModPCSkill	5,1	D	ModPCS
+1110	ModPCAttribute	5,1	D	ModPCA
+1111	EnableFastTravel	1,1?,1?	D	EnableFast
+1112	GetArmorRatingUpperBody		D	
+1113	GetParentRef		D	
+1114	PlayBink	0,1?,1?,1?,1?	D	
+1115	GetBaseActorValue	5	D	GetBaseAV
+1116	IsOwner	35?	D	
+1117	SetOwnership	35?	D	
+1118	IsCellOwner	9,35?	D	
+1119	SetCellOwnership	9,35?	D	
+111A	IsHorseStolen		D	
+111B	SetCellFullName	9,49	D	
+111C	SetActorFullName	49	D	
+111D	IsLeftUp		D	
+111E	IsSneaking		D	
+111F	IsRunning		D	
+1120	GetFriendHit		D	
+1121	IsInCombat		D	
+1122	SetPackDuration	2	D	SPDur
+1123	PlayMagicShaderVisuals	36,2?	D	PMS
+1124	PlayMagicEffectVisuals	31,2?	D	PME
+1125	StopMagicShaderVisuals	36	D	SMS
+1126	StopMagicEffectVisuals	31	D	SME
+1127	ResetInterior	9	D	
+1128	IsAnimPlaying	10?	D	
+1129	SetActorAlpha	2	D	SAA
+112A	EnableLinkedPathPoints		D	
+112B	DisableLinkedPathPoints		D	
+112C	IsInInterior		D	
+112D	ForceWeather	33,1?	D	fw
+112E	ToggleActorsAI		D	
+112F	IsActorsAIOff		D	
+1130	IsWaterObject		D	
+1131	UnusedFunction15		D	
+1132	IsActorUsingATorch		D	
+1133	SetLevel	1,1?,1?,1?	D	
+1134	ResetFallDamageTimer		D	
+1135	IsXBox		D	
+1136	GetInWorldspace	27	D	
+1137	ModPCMiscStat	41,1	D	ModPCMS
+1138	GetPCMiscStat	41	D	GetPCMS
+1139	IsActorEvil		D	
+113A	IsActorAVictim		D	
+113B	GetTotalPersuasionNumber		D	
+113C	SetScale	2	D	
+113D	ModScale	2	D	
+113E	GetIdleDoneOnce		D	
+113F	KillAllActors	6?	D	killall
+1140	GetNoRumors		D	
+1141	SetNoRumors	1	D	
+1142	Dispel	11	D	
+1143	WhichServiceMenu		D	
+1144	TriggerHitShader	2?	D	ths
+1145	FunctionUnused16		D	
+1146	Reset3DState		D	
+1147	IsRidingHorse		D	
+1148	DispelAllSpells		D	
+1149	UnusedFunction17		D	
+114A	AddAchievement	1	D	
+114B	DuplicateAllItems	26?,1?	D	
+114C	IsInDangerousWater		D	
+114D	EssentialDeathReload	0	M	
+114E	SetShowQuestItems	1	D	
+114F	DuplicateNPCStats	6?	D	
+1150	ResetHealth		D	
+1151	SetIgnoreFriendlyHits	1	D	sifh
+1152	GetIgnoreFriendlyHits		D	gifh
+1153	IsPlayersLastRiddenHorse		D	
+1154	SetActorRefraction	2	D	sar
+1155	SetItemValue	1	D	
+1156	SetRigidBodyMass	2	D	
+1157	ShowViewerStrings		D	svs
+1158	ReleaseWeatherOverride		D	rwo
+1159	SetAllReachable	1	D	
+115A	SetAllVisible	1	D	
+115B	SetNoAvoidance	1	D	
+115C	SendTrespassAlarm	6	D	
+115D	SetSceneIsComplex	1	D	
+115E	Autosave		D	
+115F	StartMasterFileSeekData		D	
+1160	DumpMasterFileSeekData		D	
+1161	IsActor		D	
+1162	IsEssential		D	
+1163	PreloadMagicEffect	31	D	
+1164	ShowDialogSubtitles	1?	D	
+1165	UnusedFunction27		D	
+1166	IsPlayerMovingIntoNewSpace		D	
+1167	UnusedFunction28		D	
+1168	UnusedFunction29		D	
+1169	GetTimeDead		D	
+116A	GetPlayerHasLastRiddenHorse		D	
+116B	GetLinkedRef		D	
+116C	DamageObject	2	D	do
+116D	IsChild		D	
+116E	UnusedFunction1		D	
+116F	GetLastPlayerAction		D	
+1170	IsPlayerActionActive	1	D	
+1171	SetTalkingActivatorActor	6?	D	
+1172	IsTalkingActivatorActor	6	D	
+1173	ShowBarterMenu	1?	D	sbm
+1174	IsInList	37	D	
+1175	UnusedFunction18		D	
+1176	AddPerk	39,1?	D	
+1177	RewardXP	1	D	
+1178	ShowHackingMiniGame		D	shmg
+1179	ShowSurgeryMenu		D	ssmg
+117A	ShowRepairMenu		D	srm
+117B	FunctionUnused19		D	unused
+117C	AddNote	40	D	AN
+117D	RemoveNote	40	D	RN
+117E	GetHasNote	40	D	GetN
+117F	AddToFaction	17,1	D	Addfac
+1180	RemoveFromFaction	17	D	Removefac
+1181	DamageActorValue	5,2	D	DamageAV
+1182	RestoreActorValue	5,2	D	RestoreAV
+1183	TriggerHUDShudder	2?,2?,2?,2?	D	hudsh
+1184	SetDisposition	6,1	D	SetDisp
+1185	ShowComputersInterface		D	sci
+1186	SetGlobalTimeMultiplier	2,1?	D	sgtm
+1187	GetHitLocation		D	
+1188	IsPC1stPerson		D	pc1st
+1189	PurgeCellBuffers		D	pcb
+118A	PushActorAway	4,1	D	
+118B	SetActorsAI	1	D	
+118C	ClearOwnership		D	
+118D	GetCauseofDeath		D	
+118E	IsLimbGone	1,1?	D	
+118F	IsWeaponInList	37	D	
+1190	PlayIdle	0	D	
+1191	ApplyImageSpaceModifier	42,2?	D	imod
+1192	RemoveImageSpaceModifier	42,2?	D	rimod
+1193	HasFriendDisposition		D	
+1194	FunctionUnused20		D	
+1195	FriendDispositionBoost		D	
+1196	SetCellImageSpace	9,43	D	
+1197	ShowChargenMenu		D	scgm
+1198	GetVATSValue	44,45?	D	
+1199	IsKiller	6	D	
+119A	IsKillerObject	37	D	
+119B	GetFactionCombatReaction	17,17	D	
+119C	UseWeapon	21,4,4,1,1?,1?,1?,1?,4?	D	
+119D	EvaluateSpellConditions		D	esc
+119E	ToggleMotionBlur		D	tmb
+119F	Exists	4	D	
+11A0	GetGroupMemberCount		D	
+11A1	GetGroupTargetCount		D	
+11A2	SetObjectiveCompleted	14,1,1	D	
+11A3	SetObjectiveDisplayed	14,1,1	D	
+11A4	GetObjectiveCompleted	14,1	D	
+11A5	GetObjectiveDisplayed	14,1	D	
+11A6	SetImageSpace	43?	D	
+11A7	PipboyRadio	0,4?	D	prad
+11A8	RemovePerk	39,1?	D	
+11A9	DisableAllActors		D	DisAA
+11AA	GetIsFormType	0	D	
+11AB	GetIsVoiceType	46	D	
+11AC	GetPlantedExplosive		D	
+11AD	CompleteAllObjectives	14	D	
+11AE	IsActorTalkingThroughActivator		D	
+11AF	GetHealthPercentage		D	
+11B0	SetAudioMultithreading	1	D	SAM
+11B1	GetIsObjectType	32	D	
+11B2	ShowChargenMenuParams	1,1,1	D	scgmp
+11B3	GetDialogueEmotion		D	
+11B4	GetDialogueEmotionValue		D	
+11B5	ExitGame		D	exit
+11B6	GetIsCreatureType	1	D	
+11B7	SetMerchantContainer	4	D	
+11B8	RemoveMerchantContainer		D	
+11B9	ShowWarning	0	M	
+11BA	EnterTrigger	4	D	
+11BB	MarkForDelete		D	
+11BC	AddItemHealthPercent	3,1,2,1?	D	
+11BD	PlaceAtMeHealthPercent	21,2,1?,1?,1?	D	
+11BE	GetInZone	47	D	
+11BF	DisableNavMesh	0	D	
+11C0	EnableNavMesh	0	D	
+11C1	HasPerk	39,1?	D	
+11C2	GetFactionRelation	6	D	
+11C3	IsLastIdlePlayed	48	D	
+11C4	SetNPCRadio	1,4	D	snr
+11C5	SetPlayerTeammate	1	D	
+11C6	GetPlayerTeammate		D	
+11C7	GetPlayerTeammateCount		D	
+11C8	OpenTeammateContainer	1?	D	
+11C9	ClearFactionPlayerEnemyFlag	17	D	
+11CA	ClearActorsFactionsPlayerEnemyFlag		D	
+11CB	GetActorCrimePlayerEnemy		D	
+11CC	GetActorFactionPlayerEnemy		D	
+11CD	SetPlayerTagSkill	5,1	D	
+11CE	IsPlayerTagSkill	5	D	
+11CF	GetPlayerGrabbedRef		D	
+11D0	IsPlayerGrabbedRef	4	D	
+11D1	PlaceLeveledActorAtMe	21,1?,47?	D	
+11D2	UnusedFunction		D	
+11D3	ShowLockpickMenu	1?	D	slpm
+11D4	GetBroadcastState		D	
+11D5	SetBroadcastState	1	D	
+11D6	StartRadioConversation	13?	D	
+11D7	GetDestructionStage		D	
+11D8	ClearDestruction		D	
+11D9	CastImmediateOnSelf	11	D	cios
+11DA	GetIsAlignment	51	D	
+11DB	ResetQuest	14	D	
+11DC	SetQuestDelay	14,2	D	
+11DD	ForceActiveQuest	14	D	
+11DE	GetThreatRatio	6	D	
+11DF	MatchFaceGeometry	6,1	D	
+11E0	GetIsUsedItemEquipType	52	D	
+11E1	GetPlayerName		D	
+11E2	FireWeapon	21	D	
+11E3	ShowTutorialMenu	49?	D	
+11E4	AgeRace	1	D	
+11E5	MatchRace	6	D	
+11E6	SetPCYoung	1	D	
+11E7	SexChange	18?,1?	D	
+11E8	ShowSPECIALBookMenu		D	ssbm
+11E9	GetConcussed		D	
+11EA	SetZoneRespawns	47,1	D	
+11EB	SetVATSTarget	1	D	
+11EC	GetMapMarkerVisible		D	
+11ED	ResetInventory		D	
+11EE	ShowSPECIALBookMenuParams	1	D	ssbmp
+11EF	GetPermanentActorValue	5	D	GetPermAV
+11F0	GetKillingBlowLimb		D	
+11F1	ShowBarberMenu		D	
+11F2	ShowPlasticSurgeonMenu		D	
+11F3	TriggerLODApocalypse		D	
+11F4	GetWeaponHealthPerc		D	
+11F5	SetWeaponHealthPerc	2	D	
+11F6	ModWeaponHealthPerc	2	D	
+11F7	GetRadiationLevel		D	
+11F8	ShowAllMapMarkers	1,1?,1?	D	tmm
+11F9	ShowChargenMenuModValues	1,1,1	D	scgmod
+11FA	ResetAI		D	
+11FB	SetRumble	2,2,2	D	
+11FC	SetNoActivationSound	12	D	
+11FD	ClearNoActivationSound		D	
+11FE	GetLastHitCritical		D	
+11FF	PlayMusic	54	D	
+1200	SetLocationSpecificLoadScreensOnly	1	D	
+1201	ResetPipboyManager		D	
+1202	SetPCToddler	1	D	
+1203	IsCombatTarget	6	D	
+1204	RewardKarma	1	D	
+1205	TriggerScreenBlood	1	D	tsb
+1206	GetVATSRightAreaFree	4?	D	
+1207	GetVATSLeftAreaFree	4?	D	
+1208	GetVATSBackAreaFree	4?	D	
+1209	GetVATSFrontAreaFree	4?	D	
+120A	GetIsLockBroken		D	
+120B	IsPS3		D	
+120C	IsWin32		D	
+120D	GetVATSRightTargetVisible	4	D	
+120E	GetVATSLeftTargetVisible	4	D	
+120F	GetVATSBackTargetVisible	4	D	
+1210	GetVATSFrontTargetVisible	4	D	
+1211	AttachAshPile	1?	D	
+1212	SetCriticalStage	55	D	
+1213	IsInCriticalStage	55	D	
+1214	RemoveFromAllFactions		D	
+1215	GetXPForNextLevel		D	
+1216	ShowLockpickMenuDebug	1?	D	slpmd
+1217	ForceSave		D	
+1218	SetSPECIALPoints	1	D	
+1219	AddSPECIALPoints	1	D	
+121A	SetTagSkills	1,1?	D	
+121B	AddTagSkills	1	D	
+121C	Sin	2,1?	D	
+121D	Cos	2,1?	D	
+121E	Tan	2,1?	D	
+121F	Sqrt	2	D	
+1220	Log	2,2?	D	
+1221	Abs	2	D	
+1222	GetQuestCompleted	14	D	GetQC
+1223	ForceTerminalBack		D	
+1224	PipBoyRadioOff		D	
+1225	AutoDisplayObjectives	1	D	
+1226	IsGoreDisabled		D	
+1227	FadeSFX	2	D	FSFX
+1228	SetMinimalUse	1	D	
+1229	SetPCCanUsePowerArmor	1	D	
+122A	ShowQuestStages	14	D	SQS
+122B	GetSpellUsageNum	11	D	
+122C	ForceRadioStationUpdate		D	FRSU
+122D	GetActorsInHigh		D	
+122E	HasLoaded3D		D	
+122F	DisableAllMines		D	
+1230	SetLastExtDoorActivated	4	D	
+1231	KillQuestUpdates		D	KQU
+1232	IsImageSpaceActive	42	D	
+1233	AddFormToFormList	37,61	D	
+1234	AddNPCToLeveledList	58,56,1	D	
+1235	AddCreatureToLeveledList	59,57,1	D	
+1236	AddItemToLeveledList	60,3,1,1,2	D	
+1237	RemapWaterType	61,61	D	
+1238	SetReputation	62,1,2	D	
+1239	AddReputation	62,1,1	D	
+123A	RemoveReputation	62,1,1	D	
+123B	AddReputationExact	62,1,2	D	
+123C	RemoveReputationExact	62,1,2	D	
+123D	GetReputation	62,1	D	
+123E	GetReputationPct	62,1	D	
+123F	GetReputationThreshold	62,1	D	
+1240	TriggerScreenSplatter	1,2,2,2	D	tssp
+1241	ClearScreenSplatter		D	cssp
+1242	SetScreenSplatterTexture	0,1	D	sspt
+1243	SetScreenSplatterFade	2,1	D	sspf
+1244	ShowLoveTesterMenu		D	sltm
+1245	ShowLoveTesterMenuParams	1	D	sltmp
+1246	SetCameraFOV	2?,2?	D	FOV
+1247	ShowTraitSelectMenu		D	stsm
+1248	SetSecuritronExpression	4,0,0	D	setsecexp
+1249	RemoveAllTypedItems	26?,1?,1?,1?,37?	D	
+124A	IsHardcore		D	
+124B	SetHardcore	1	D	
+124C	ToggleDemigodMode		D	TDM
+124D	DetonatePlacedExplosives		D	dpe
+124E	GetOwnerLastTarget		D	golt
+124F	MoveToMarkerWithFade	4,2?,2?,2?	D	MoveToFade
+1250	ShowRecipeMenu	61?	D	craft
+1251	ShowSlotMachineMenu		D	sslm
+1252	ShowSlotMachineMenuParams	63,1,1,1	D	sslmp
+1253	ShowBlackJackMenu		D	sbjm
+1254	ShowBlackJackMenuParams	63,1,1,1	D	sbjmp
+1255	ShowRouletteMenu		D	srm
+1256	ShowRouletteMenuParams	63,1,1,1	D	srmp
+1257	IsCodeRedeemed	0	D	
+1258	RedeemCode	0	D	
+1259	GetForceHitReaction		D	
+125A	ShowCaravanMenu	68,1,2	D	crvn
+125B	AddCardToPlayer		D	addcard
+125C	GetCasinoWinningsLevel	63	D	
+125D	SetCasinoWinningsLevel	63,1	D	
+125E	UnlockChallenge	65	D	
+125F	ChallengeLocked	65	D	
+1260	IsPlayerInRegion	69	D	
+1261	SetCasinoCheatLevel	1	D	casinocheat
+1262	GetCasinoWinningStage	63	D	
+1263	PlaceAtReticle	21,1?,2?,2?	D	
+1264	PlayerInRegion	69	D	
+1265	ObjectUnderReticle	2?,2?	D	
+1266	GetChallengeCompleted	65	D	
+1267	RevokeCode	0	D	
+1268	ShowTraitMenu		D	traitmenu
+1269	SwapTextureOnRef	4,0,0	D	SwapTexture
+126A	DisableHardcoreTracking		D	babby
+126B	IsAlwaysHardcore		D	behemoth
+126C	RemoveRecurringFromChallenge	65	D	rrfc
+126D	ResetXP		D	resetxp
+126E	GetDLCCount		D	dlccount
+126F	IsDLCInstalled	0	D	hasdlc
+1270	EnableLoadingMenu	1	D	
+1271	IsLoadingMenuEnabled		D	LoadMenuCheck
+1272	IsActorRefEssential		D	
+1273	SetActorRefEssential	1	D	
+1274	IsNoHumanGoreExe		D	
+1275	IncrementScriptedChallenge	65	D	
+1276	PersistentRefCount		D	prc
+1277	AlwaysShowActorSubtitles	1	D	
+1278	SetRadioToDialogueOnlyMode	1	D	
+1279	ShowSleepWaitMenu	1,1?	D	
+127A	GetContainerInventoryCount		D	
+127B	SystemSave		D	
+127C	PrintTrackedCells	1?	D	
+127D	ClearTrackedCells		D	
+127E	EnableCellTracking	1	D	
+127F	GetInCharGen		D	
+1400	GetNVSEVersion		D	
+1401	GetNVSERevision		D	
+1402	GetNVSEBeta		D	
+1403	GetBaseObject		D	gbo
+1404	GetWeight	3?	D	
+1405	GetHealth		D	
+1406	GetValue		D	
+1407	SetWeight		D	
+1408	SetHealth	1,61?	D	SetObjectHealth
+1409	SetBaseItemValue	3,1	D	SetValue
+140A	GetType		D	
+140B	GetRepairList		D	
+140C	GetEquipType		D	
+140D	GetWeaponAmmo		D	
+140E	GetWeaponClipRounds		D	
+140F	GetAttackDamage		D	
+1410	GetWeaponType		D	
+1411	GetWeaponMinSpread		D	
+1412	GetWeaponSpread		D	
+1413	GetWeaponProjectile		D	
+1414	GetWeaponSightFOV		D	
+1415	GetWeaponMinRange		D	
+1416	GetWeaponMaxRange		D	
+1417	GetWeaponAmmoUse		D	
+1418	GetWeaponActionPoints		D	
+1419	GetWeaponCritDamage		D	
+141A	GetWeaponCritChance		D	
+141B	GetWeaponCritEffect		D	
+141C	GetWeaponFireRate		D	
+141D	GetWeaponAnimAttackMult		D	
+141E	GetWeaponRumbleLeftMotor		D	
+141F	GetWeaponRumbleRightMotor		D	
+1420	GetWeaponRumbleDuration		D	
+1421	GetWeaponRumbleWavelength		D	
+1422	GetWeaponAnimShotsPerSec		D	
+1423	GetWeaponAnimReloadTime		D	
+1424	GetWeaponAnimJamTime		D	
+1425	GetWeaponSkill		D	
+1426	GetWeaponResistType		D	
+1427	GetWeaponFireDelayMin		D	
+1428	GetWeaponFireDelayMax		D	
+1429	GetWeaponAnimMult		D	
+142A	GetWeaponReach		D	
+142B	GetWeaponIsAutomatic		D	
+142C	GetWeaponHandGrip		D	
+142D	GetWeaponReloadAnim		D	
+142E	GetWeaponBaseVATSChance		D	
+142F	GetWeaponAttackAnimation		D	
+1430	GetWeaponNumProjectiles		D	
+1431	GetWeaponAimArc		D	
+1432	GetWeaponLimbDamageMult		D	
+1433	GetWeaponSightUsage		D	
+1434	GetWeaponHasScope	3?	D	
+1435	con_SetGameSetting	0,0	D	
+1436	con_SetINISetting	0,0	D	
+1437	con_GetINISetting	0	D	
+1438	con_RefreshINI		D	
+1439	con_Save		D	
+143A	con_SaveINI		D	
+143B	con_QuitGame		D	
+143C	con_LoadGame	0,1?	D	
+143D	con_CloseAllMenus		D	
+143E	con_SetVel	8,2	D	
+143F	ListGetCount	37	D	
+1440	ListGetNthForm	37,1	D	
+1441	ListGetFormIndex	37,61?	D	
+1442	ListAddForm	37,61,1?,1?	D	
+1443	ListAddReference	37,1?,1?	D	ListAddRef
+1444	ListRemoveNthForm	37,1?	D	ListRemoveNth
+1445	ListRemoveForm	37,61?	D	
+1446	ListReplaceNthForm	37,61,1?	D	ListReplaceNth
+1447	ListReplaceForm	37,61,61	D	
+1448	ListClear	37	D	
+1449	GetEquippedObject	1	D	GetEqObj
+144A	GetEquippedCurrentHealth	1	D	GetEqCurHealth
+144B	CompareNames	61,61?	D	
+144C	SetName	0,61?	D	
+144D	GetHotkeyItem	1	D	
+144E	GetNumItems		D	GetNumObjects
+144F	GetInventoryObject	1	D	GetNthObject
+1450	SetEquippedCurrentHealth		D	
+1451	GetCurrentHealth		D	
+1452	SetCurrentHealth	2	D	
+1453	IsKeyPressed	1,1?	D	
+1454	TapKey		D	
+1455	HoldKey		D	
+1456	ReleaseKey		D	
+1457	DisableKey	1,1?	D	dk
+1458	EnableKey	1,1?	D	ek
+1459	GetNumKeysPressed	1?	D	gnkp
+145A	GetKeyPress	1,1?	D	gkp
+145B	GetNumMouseButtonsPressed		D	gnmbp
+145C	GetMouseButtonPress		D	
+145D	GetControl	1,1?	D	
+145E	GetAltControl	1	D	
+145F	MenuTapKey		D	
+1460	MenuHoldKey		D	
+1461	MenuReleaseKey		D	
+1462	DisableControl	1,1?	D	dc
+1463	EnableControl	1,1?	D	ec
+1464	TapControl		D	
+1465	SetControl	1,1,1?	D	
+1466	SetAltControl	1,1	D	
+1467	SetIsControl	1,1	D	
+1468	IsControl	1	D	
+1469	IsKeyDisabled	1	D	
+146A	IsControlDisabled	1	D	
+146B	IsControlPressed	1,1?	D	
+146C	IsPersistent		D	
+146D	GetParentCell		D	gpc
+146E	GetParentWorldspace		D	gpw
+146F	GetTeleportCell		D	
+1470	GetLinkedDoor		D	
+1471	GetFirstRef	1?,1?,1?	D	
+1472	GetNextRef		D	
+1473	GetNumRefs	1?,1?,1?,2?,2?,61?	D	
+1474	GetFirstRefInCell	9,1?,1?,1?	D	
+1475	GetNumRefsInCell	9,1?,1?,1?,2?,2?,61?	D	
+1476	GetRefCount		D	
+1477	SetRefCount	1	D	
+1478	GetArmorAR		D	
+1479	IsPowerArmor		D	
+147A	SetIsPowerArmor		D	
+147B	SetRepairList	37,3?	D	
+147C	IsQuestItem		D	
+147D	SetQuestItem		D	
+147E	GetObjectEffect		D	
+147F	SetWeaponAmmo	61,3?	D	SetAmmo
+1480	SetWeaponClipRounds		D	
+1481	SetAttackDamage		D	
+1482	SetWeaponType		D	
+1483	SetWeaponMinSpread		D	
+1484	SetWeaponSpread		D	
+1485	SetWeaponProjectile	61,3?	D	SetProjectile
+1486	SetWeaponSightFOV		D	
+1487	SetWeaponMinRange		D	
+1488	SetWeaponMaxRange		D	
+1489	SetWeaponAmmoUse		D	
+148A	SetWeaponActionPoints		D	
+148B	SetWeaponCritDamage		D	
+148C	SetWeaponCritChance		D	
+148D	SetWeaponCritEffect		D	
+148E	SetWeaponAnimAttackMult		D	
+148F	SetWeaponAnimMult		D	
+1490	SetWeaponReach		D	
+1491	SetWeaponIsAutomatic		D	
+1492	SetWeaponHandGrip		D	
+1493	SetWeaponReloadAnim		D	
+1494	SetWeaponBaseVATSChance		D	
+1495	SetWeaponAttackAnimation		D	
+1496	SetWeaponNumProjectiles		D	
+1497	SetWeaponAimArc		D	
+1498	SetWeaponLimbDamageMult		D	
+1499	SetWeaponSightUsage		D	
+149A	GetNumericGameSetting	0	D	
+149B	SetNumericGameSetting	0,2	D	
+149C	GetNumericIniSetting	0	D	
+149D	SetNumericIniSetting	0,2	D	
+149E	Label	1?	D	
+149F	Goto	1?	D	
+14A0	PrintToConsole		D	printc
+14A1	DebugPrint		D	dbprintc
+14A2	SetDebugMode	1,1?	D	dbmode
+14A3	GetDebugMode	1?	D	GetDbMode
+14A4	GetUIFloat	0	D	
+14A5	SetUIFloat	0,2	D	
+14A6	SetUIString	0,0	D	
+14A7	GetCrosshairRef		D	
+14A8	GetGameRestarted		D	
+14A9	con_ToggleMenus		D	
+14AA	con_TFC		D	
+14AB	con_TCL		D	
+14AC	GetGameLoaded		D	
+14AD	GetWeaponItemMod	1,3?	D	
+14AE	IsModLoaded	0	D	
+14AF	GetModIndex	0	D	
+14B0	GetNumLoadedMods		D	
+14B1	GetSourceModIndex	61?	D	
+14B2	GetDebugSelection		D	
+14B3	GetArmorDT		D	
+14B4	SetArmorAR		D	
+14B5	SetArmorDT		D	
+14B6	IsScripted	61?	D	
+14B7	GetScript	61?	D	
+14B8	RemoveScript	61?	D	
+14B9	SetScript	61,61?	D	
+14BA	IsFormValid	61?	D	
+14BB	IsReference		D	
+14BC	GetWeaponRequiredStrength		D	
+14BD	GetWeaponRequiredSkill		D	
+14BE	SetWeaponRequiredStrength		D	
+14BF	SetWeaponRequiredSkill		D	
+14C0	SetWeaponResistType		D	
+14C1	SetWeaponSkill		D	
+14C2	GetAmmoSpeed		D	
+14C3	GetAmmoConsumedPercent		D	
+14C4	GetAmmoCasing		D	
+14C5	GetPlayerCurrentAmmoRounds		D	
+14C6	SetPlayerCurrentAmmoRounds	1	D	
+14C7	GetPlayerCurrentAmmo		D	
+14C8	GetOpenKey		D	GetKey
+14C9	Exp	2	D	
+14CA	Log10	2	D	
+14CB	Floor	2	D	flr
+14CC	Ceil	2	D	
+14CD	LeftShift	1,1	D	
+14CE	RightShift	1,1	D	
+14CF	LogicalAnd	1,1	D	
+14D0	LogicalOr	1,1	D	
+14D1	LogicalXor	1,1	D	
+14D2	LogicalNot	1	D	
+14D3	Pow	2,2	D	
+14D4	Fmod	2,2,2?	D	
+14D5	Rand	2,2	D	r
+14D6	SortUIListBox	0,0	D	
+14D7	GetOwner		D	
+14D8	GetLocalRefIndex	61?	D	
+14D9	BuildRef	1,1	D	
+14DA	SetNameEx	61?	D	
+14DB	MessageEx		D	
+14DC	MessageBoxEx		D	
+14DD	TempCloneForm		D	
+14DE	IsClonedForm		D	
+14DF	GetParentCellOwner		D	
+14E0	GetOwningFactionRequiredRank		D	
+14E1	GetParentCellOwningFactionRequiredRank		D	
+14E2	SetUIStringEx	0	D	
+14E3	con_SetUFOCamSpeedMult	2	D	
+14E4	con_TDT		D	
+14E5	SetWeaponFireRate		D	
+14E6	GetWeaponLongBursts		D	
+14E7	SetWeaponLongBursts		D	
+14E8	GetWeaponFlags1		D	
+14E9	GetWeaponFlags2		D	
+14EA	SetWeaponFlags1		D	
+14EB	SetWeaponFlags2		D	
+14EC	GetActorBaseFlagsLow		D	
+14ED	SetActorBaseFlagsLow		D	
+14EE	GetActorBaseFlagsHigh		D	
+14EF	SetActorBaseFlagsHigh		D	
+14F0	ClearBit	1,1	D	
+14F1	SetBit	1,1,1?	D	
+14F2	GetEquippedWeaponModFlags		D	
+14F3	SetEquippedWeaponModFlags	1	D	
+14F4	GetWeaponItemModEffect	1,3?	D	
+14F5	GetWeaponItemModValue1	1,3?	D	
+14F6	GetWeaponItemModValue2	1,3?	D	
+14F7	HasOwnership	4?	D	
+14F8	IsOwned	6?	D	
+14F9	SetOwningFactionRequiredRank	1	D	
+14FA	GetDialogueTarget	6?	D	GDT
+14FB	GetDialogueSubject	6?	D	GDS
+14FC	GetDialogueSpeaker	6?	D	GDK
+14FD	SetPackageLocationReference	61,4?	D	
+14FE	GetAgeClass	6?	D	
+14FF	RemoveMeIR	26?	D	
+1500	CopyIR	26?	D	
+1501	CreateTempRef	3	D	
+1502	GetFirstRefForItem	3	D	
+1503	GetNextRefForItem	3	D	
+1504	AddItemOwnership	3,2,61,1?	D	
+1505	AddItemHealthPercentOwner	3,2,2,61,1?	D	
+1506	GetTokenValue	61	D	GetTV
+1507	SetTokenValue	3,2	D	SetTV
+1508	GetTokenRef	61	D	GetTR
+1509	SetTokenRef	3,61	D	SetTR
+150A	SetTokenValueAndRef	3,2,61	D	SetTVR
+150B	GetPaired	3,6	D	
+150C	GetRespawn	6?	D	
+150D	SetRespawn	1,6?	D	
+150E	GetPermanent	4?	D	
+150F	SetPermanent	1,4?	D	
+1510	GetBaseForm		D	gbf
+1511	IsRefInList	37,61?	D	
+1512	SetOpenKey	3	D	SetKey
+1513	GetCurrentPackage	4?	D	
+1514	GetPackageLocation	61	D	GetPackageLocationReference
+1515	GetPackageCount	4?	D	
+1516	GetNthPackage	1,4?	D	
+1517	SetNthPackage	61,1,4?	D	
+1518	AddPackageAt	61,1,4?	D	
+1519	RemovePackageAt	1,4?	D	
+151A	RemoveAllPackages	4?	D	
+151B	ClearOpenKey		D	ClearKey
+151C	SetPackageTargetReference	61,4?	D	
+151D	SetPackageTargetCount	61,1	D	SetPackageTargetDistance
+151E	GetPackageTargetCount	61	D	GetPackageTargetDistance
+151F	SetPackageLocationRadius	61,2	D	
+1520	GetPackageLocationRadius	61	D	
+1521	SetEyes	61,34?	D	
+1522	GetEyes	34?	D	
+1523	SetHair	61,34?	D	
+1524	GetHair	34?	D	
+1525	GetHairLength	34?	D	
+1526	SetHairLength	2,34?	D	
+1527	GetHairColor	1,34?	D	
+1528	SetHairColor	1,34?	D	
+1529	GetNPCWeight	34?	D	
+152A	SetNPCWeight	2,34?	D	
+152B	GetNPCHeight	34?	D	
+152C	SetNPCHeight	2,34?	D	
+152D	Update3D		D	
+152E	GetVariable		D	
+152F	HasVariable		D	
+1530	GetRefVariable		D	
+1531	GetArrayVariable		D	GetArrayVar
+1532	CompareScripts		D	
+1533	ResetAllVariables		D	
+1534	GetNumExplicitRefs	61?	D	
+1535	GetNthExplicitRef	1,61?	D	
+1536	RunScript	61	D	
+1537	GetCurrentScript		D	
+1538	GetCallingScript		D	
+1539	Let		E	
+153A	eval		E	
+153B	While		L	
+153C	Loop	1?	N	
+153D	ForEach		L	
+153E	Continue	1?	E	
+153F	Break	1?	E	
+1540	ToString		E	
+1541	Print		E	
+1542	testexpr		E	
+1543	TypeOf		E	
+1544	Function	1?	F	
+1545	Call	0	C	
+1546	SetFunctionValue		E	
+1547	GetUserTime		D	
+1548	GetModLocalData		E	
+1549	SetModLocalData		E	
+154A	ModLocalDataExists		E	
+154B	RemoveModLocalData		E	
+154C	GetAllModLocalData		D	
+154D	Internal_PushExecutionContext		E	
+154E	Internal_PopExecutionContext		E	
+154F	ar_Construct	0	D	
+1550	ar_Size		E	
+1551	ar_Dump		E	
+1552	ar_DumpID	1	D	
+1553	ar_Erase		E	
+1554	ar_Sort		E	
+1555	ar_CustomSort		E	
+1556	ar_SortAlpha		E	
+1557	ar_Find		E	
+1558	ar_First		E	
+1559	ar_Last		E	
+155A	ar_Next		E	
+155B	ar_Prev		E	
+155C	ar_Keys		E	
+155D	ar_HasKey		E	
+155E	ar_BadStringIndex		E	
+155F	ar_BadNumericIndex		E	
+1560	ar_Copy		E	
+1561	ar_DeepCopy		E	
+1562	ar_Null		D	
+1563	ar_Resize		E	
+1564	ar_Insert		E	
+1565	ar_InsertRange		E	
+1566	ar_Append		E	
+1567	ar_List		E	
+1568	ar_Map		E	
+1569	ar_Range		E	
+156A	sv_Destruct		E	
+156B	sv_Construct		D	
+156C	sv_Set	1?	D	
+156D	sv_Compare	1,1?	D	
+156E	sv_Length	1	D	
+156F	sv_Erase	1,1?,1?	D	
+1570	sv_SubString	1,1?,1?	D	
+1571	sv_ToNumeric	1,1?	D	
+1572	sv_Insert	1,1?	D	
+1573	sv_Count	1,1?,1?,1?	D	
+1574	sv_Find	1,1?,1?,1?	D	
+1575	sv_Replace	1,1?,1?,1?,1?	D	
+1576	sv_GetChar	1,1	D	
+1577	sv_Split		E	
+1578	sv_Percentify		E	
+1579	sv_ToUpper		E	
+157A	sv_ToLower		E	
+157B	IsLetter	1	D	
+157C	IsDigit	1	D	
+157D	IsPrintable	1	D	
+157E	IsPunctuation	1	D	
+157F	IsUpperCase	1	D	
+1580	CharToAscii	0	D	
+1581	ToUpper	1	D	
+1582	ToLower	1	D	
+1583	AsciiToChar	1	D	
+1584	NumToHex_OLD	1,1?	D	
+1585	ToNumber		E	
+1586	GetNthModName	1	D	
+1587	GetName	61?	D	
+1588	GetKeyName	1	D	
+1589	GetFormIDString	61?	D	
+158A	GetRawFormIDString		E	GetFormIDString2
+158B	GetFalloutDirectory		E	GetFalloutDir
+158C	ActorValueToString	5	D	AVString
+158D	ActorValueToStringC	1,1?	D	AVStringC
+158E	GetModelPath	61?	D	
+158F	GetIconPath	61?	D	
+1590	GetBipedModelPath	1,61?	D	
+1591	GetBipedIconPath	1,61?	D	
+1592	GetTexturePath	61?	D	
+1593	SetModelPathEX		U	
+1594	SetIconPathEX		U	
+1595	SetBipedIconPathEX		U	
+1596	SetBipedModelPathEX		U	
+1597	SetTexturePath		E	
+1598	GetNthFactionRankName	17,1,1?	D	
+1599	SetNthFactionRankNameEX		U	
+159A	GetStringGameSetting	0	D	
+159B	SetStringGameSettingEX_DEPRECATED		D	
+159C	GetRace	61?	D	
+159D	GetRaceName	61?	D	
+159E	con_SCOF		D	
+159F	PickOneOf	37	D	
+15A0	IsPlayerSwimming		D	
+15A1	GetTFC		D	
+15A2	V3Length		U	v3len
+15A3	V3Normalize		U	v3norm
+15A4	V3Crossproduct		U	v3xprod
+15A5	QFromEuler		U	qfrome
+15A6	QFromAxisAngle		U	qfromaa
+15A7	QNormalize		U	qnorm
+15A8	QMultQuatQuat		U	qmultq
+15A9	QMultQuatVector3		U	qmultv3
+15AA	QToEuler		U	qtoe
+15AB	QInterpolate		E	
+15AC	IsPlayable		D	
+15AD	SetIsPlayable		D	
+15AE	GetEquipmentSlotsMask		D	
+15AF	SetEquipmentSlotsMask		D	
+15B0	con_SQV		D	
+15B1	GetConsoleEcho	1?	D	
+15B2	SetConsoleEcho	1	D	
+15B3	GetScopeModelPath	3?	D	
+15B4	SetScopeModelPath	0,3?	D	
+15B5	EndVATScam		D	
+15B6	EquipItem2	3,1?,1?	D	
+15B7	EquipMe		D	
+15B8	UnequipMe		D	
+15B9	IsEquipped		D	
+15BA	GetInvRefsForItem	3	D	
+15BB	SetHotkeyItem	1,3	D	
+15BC	ClearHotkey	1	D	
+15BD	PrintDebug		E	PrintD
+15BE	SetVariable		D	
+15BF	SetRefVariable		D	
+15C0	con_ShowVars		D	
+15C1	GetStringIniSetting	0	D	
+15C2	SetStringIniSetting_DEPRECATED		D	
+15C3	GetPerkRank	39,6?	D	
+15C4	GetAltPerkRank	39,6?	D	
+15C5	GetEquipmentBipedMask		D	
+15C6	SetEquipmentBipedMask		D	
+15C7	GetRefs	1?,1?,1?,2?,2?,61?	D	
+15C8	GetRefsInCell	9,1?,1?,1?,2?,2?,61?	D	
+15C9	GetBaseNumFactions	25?	D	
+15CA	GetBaseNthFaction	1,25?	D	
+15CB	GetBaseNthRank	1,25?	D	
+15CC	GetNumRanks	17	D	
+15CD	GetRaceHairs	15	D	
+15CE	GetRaceEyes	15	D	
+15CF	GetBaseSpellListSpells	61?	D	
+15D0	GetBaseSpellListLevSpells	61?	D	
+15D1	GetBasePackages	61?	D	
+15D2	GetBaseFactions	61?	D	
+15D3	GetBaseRanks	61?	D	
+15D4	GetActiveFactions	6?	D	
+15D5	GetActiveRanks	6?	D	
+15D6	GetFactionRankNames	17	D	
+15D7	GetFactionRankFemaleNames	17	D	
+15D8	GetHeadParts	61?	D	
+15D9	GetLevCreatureRefs	61?	D	
+15DA	GetLevCharacterRefs	61?	D	
+15DB	GetListForms	37	D	
+15DC	GenericAddForm	1,61,61,1	D	
+15DD	GenericReplaceForm	1,61,61,1	D	
+15DE	GenericDeleteForm	1,61,1	D	
+15DF	IsPluginInstalled		E	
+15E0	GetPluginVersion		E	
+15E1	GenericGetForm	1,61,1	D	
+15E2	con_INV		D	
+15E3	GetNthDefaultForm	1	D	
+15E4	SetNthDefaultForm	1,61	D	
+15E5	GetDefaultForms		D	
+15E6	GetGridsToLoad		D	
+15E7	OutputLocalMapPicturesOverride		D	OLMPOR
+15E8	SetOutputLocalMapPicturesGrids	1	D	SetOLMPGrids
+15E9	SetEventHandler		E	
+15EA	RemoveEventHandler		E	
+15EB	GetCurrentEventName		D	
+15EC	DispatchEvent		E	
+15ED	GetInGrid	4?,1?,1?	D	
+15EE	GetInGridInCell	9,4,1?,1?	D	
+15EF	AddSpellNS	7	D	
+15F0	GetFlagsLow		D	
+15F1	SetFlagsLow		D	
+15F2	GetFlagsHigh		D	
+15F3	SetFlagsHigh		D	
+15F4	HasConsoleOutputFilename		D	HasCOF
+15F5	GetConsoleOutputFilename		D	GetCOF
+15F6	PrintF		E	
+15F7	PrintDebugF		E	PrintDF
+15F8	con_TFIK		D	
+15F9	IsLoadDoor		D	
+15FA	GetDoorTeleportX		D	
+15FB	GetDoorTeleportY		D	
+15FC	GetDoorTeleportZ		D	
+15FD	GetDoorTeleportRot		D	
+15FE	SetDoorTeleport	4,2?,2?,2?,2?	D	
+15FF	GenericCheckForm	1,61,61	D	
+1600	GetEyesFlags	61,1?	D	
+1601	SetEyesFlags	61,1?	D	
+1602	GetHairFlags	61,1?	D	
+1603	SetHairFlags	61,1?	D	
+1604	ar_Packed		E	
+1605	GetActorFIKstatus		D	GetFIK
+1606	SetActorFIKstatus	1	D	SetFIK
+1607	GetBit	1,1	D	
+1608	HasEffectShader	36	D	
+1609	GetCurrentQuestObjectiveTeleportLinks		D	GCQOTL
+160A	ATan2	2,2	D	
+160B	Sinh	2	D	
+160C	Cosh	2	D	
+160D	Tanh	2	D	
+160E	dSin	2	D	
+160F	dCos	2	D	
+1610	dTan	2	D	
+1611	dASin	2	D	
+1612	dACos	2	D	
+1613	dATan	2	D	
+1614	dATan2	2,2	D	
+1615	dSinh	2	D	
+1616	dCosh	2	D	
+1617	dTanh	2	D	
+1618	GetNthAnimation	1,61?	D	
+1619	AddAnimation	0,61?	D	
+161A	DelAnimation	0,61?	D	
+161B	DelAnimations	61?	D	
+161C	GetClass	61?	D	
+161D	GetNameOfClass	61?	D	
+161E	ShowLevelUpMenu		D	
+161F	GetUIFloatAlt	0	D	
+1620	SetUIFloatAlt	0,2	D	
+1621	SetUIStringAlt	0	D	
+1622	CallAfterSeconds_OLD		D	CallAfter_OLD
+1623	CallWhile_OLD		D	
+1624	CallForSeconds_OLD		D	CallFor_OLD
+1625	ar_DumpF		E	
+1626	PrintVar		E	PrintV
+1627	ar_FindWhere		E	
+1628	ar_Filter		E	
+1629	ar_MapTo		E	
+162A	DecompileScript	61,0?	D	
+162B	HasScriptCommand		D	
+162C	GetCommandOpcode	0	D	
+162D	ar_Generate		E	
+162E	ar_Init		E	ar_Initialize
+162F	ar_DeepEquals		E	ar_DeepCompare
+1630	ar_ForEach		E	
+1631	ar_Any		E	
+1632	ar_All		E	
+1633	GetWeaponRegenRate		D	
+1634	SetWeaponRegenRate		D	
+1635	ar_Unique		E	
+1636	CallFunctionCond	37,1?	D	
+1637	CallWhen_OLD		D	
+1638	ForEachInList	37,61	D	
+1639	TernaryUDF		E	
+163A	ModUIFloat	0,2	D	
+163B	GetQuestObjectiveCount	14	D	GetObjectiveCount
+163C	GetNthQuestObjective	14,1	D	GetNthObjective
+163D	GetCurrentObjective		D	GetCurObjID
+163E	PrintActiveTile		D	
+163F	SetCurrentQuest	14	D	
+1640	sv_Trim		E	
+1641	CallAfterSeconds		E	CallAfter
+1642	CallForSeconds		E	CallFor
+1643	CallWhile		E	
+1644	CallWhen		E	
+1645	SetEditorID	61,0	D	
+1646	Assert		E	AssertTrue
+1647	DispatchEventAlt		E	
+1648	DumpEventHandlers		E	
+1649	GetEventHandlers		E	
+164A	GetSelfAlt_OLD		E	ThisAlt_OLD
+164B	SetEventHandlerAlt		E	
+164C	CreateFormList		E	
+164D	CallWhilePerSeconds		E	
+164E	CallAfterFrames		E	
+164F	GetSoldItemInvRef		D	
+1650	IsEventHandlerFirst		E	
+1651	IsEventHandlerLast		E	
+1652	GetHigherPriorityEventHandlers		E	
+1653	GetLowerPriorityEventHandlers		E	
+1654	ValidateRegex		E	
+1655	IntToBin	1,1?,1?	D	
+1656	NumToHex	1,1?,1?	D	IntToHex
+1657	HasAmmoEquipped	3	D	IsAmmoEquipped
+1658	GetEquippedWeaponCanUseAmmo	3	D	
+1659	IsEquippedAmmoInList	37	D	
+165A	GetEquippedWeaponUsesAmmoList	37	D	
+165B	IsInventoryRef		D	
+165C	DebugPrintVar		E	DPrintV
+165D	SetStringIniSetting	0,0	D	
+165E	GetHeadingAngleX	4	D	
+165F	GetWeaponCanUseAmmo	3,3?	D	
+1660	SetAmmoConsumedPercent	2,3?	D	
+1661	DisablePlayerControlsAlt	1?,1?,1?,1?,1?,1?,1?	D	
+1662	EnablePlayerControlsAlt	1?,1?,1?,1?,1?,1?,1?	D	
+1663	GetPlayerControlsDisabledAlt	1?,1?,1?,1?,1?,1?,1?,1?	D	
+1664	DisablePlayerControlsAltEx	1?	D	
+1665	EnablePlayerControlsAltEx	1?	D	
+1666	GetPlayerControlsDisabledAltEx	1?,1?	D	
+1667	CopyIRAlt	26?	D	
+1668	CompileScript		E	GetUDFFromFile
+1669	GetSelfAlt		D	
+166A	DumpDocs	1?,1?,1?,1?	D	
+166B	DumpCommandWikiDoc	0	D	
+166C	DumpCommandWikiDocs	1,1,0?	D	
+166D	SetModelPath		E	
+166E	Ternary		E	
+166F	MatchesAnyOf		E	
+1670	ForEachAlt		E	
+1671	ar_Exists		E	
+1672	ar_Count		E	
+1673	ar_CountWhere		E	
+1674	EvaluateInventory		D	EvalInv
+1675	ar_GetNth		E	
+1676	PluginVersion		E	
+1677	GetDoorSound		E	
+1678	FireChallenge		E	
+1679	GetDisabledKeys		D	
+167A	ReloadPluginConfig	0	D	
+167B	GetPressedKeys	1?	D	
+167C	GetStringVariable		D	
+167D	SetStringVariable		D	
+167E	ar_Cat		E	pinto_Cat
+167F	Jmp_If_True		E	
+1680	Jmp_If_False		E	
+1681	Jmp	1	E	
+1682	V3NormalizeEx		U	V3NormEx
+1683	V3CrossproductEx		U	V3CrossEx
+1684	QFromEulerEx		U	QFromEEx
+1685	QFromAxisAngleEx		U	QFromAAEx
+1686	QNormalizeEx		U	QNormEx
+1687	QMultQuatQuatEx		U	QMultQEx
+1688	QMultQuatVector3Ex		U	QMultV3Ex
+1689	QInterpolateEx		U	QIntEx
+168A	QToEulerEx		U	QToEEx
+168B	GetUIFloatInherited	0,1?	D	
+168C	ListGetSaveBakedObjectCount	37	D	
+168D	GetNumLevSaveBakedItems	61	D	LListGetSaveBakedCount

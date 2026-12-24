@@ -1,0 +1,7 @@
+<class name='hkbRigidBodyRagdollControlsModifier' version='4' signature='0xb7c3fe7d' parent='hkbModifier'>
+	<members>
+		<member name='controlData' ctype='hkbRigidBodyRagdollControlData' offset='96' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='bones' ctype='hkbBoneIndexArray' offset='160' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='animationBlendFraction' offset='168' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

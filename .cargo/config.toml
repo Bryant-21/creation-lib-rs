@@ -1,0 +1,5 @@
+# Static-link the Microsoft C runtime on windows-msvc so every C/C++
+# compile in the workspace matches esaxx-rs's MT_StaticRelease setting.
+# Without this the linker rejects the mix with "RuntimeLibrary mismatch".
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

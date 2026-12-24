@@ -1,0 +1,13 @@
+pub mod atrac9;
+pub mod decode;
+pub mod dsp;
+pub mod extract;
+pub mod ffx;
+pub mod lip;
+pub mod pitch_shift;
+pub mod release;
+pub mod voice_reference;
+pub mod wav;
+pub mod weapon;
+pub mod wwise_vorbis;
+pub mod xwma;

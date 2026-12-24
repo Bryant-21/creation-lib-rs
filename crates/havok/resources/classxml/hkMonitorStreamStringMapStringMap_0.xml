@@ -1,0 +1,6 @@
+<struct name='hkMonitorStreamStringMapStringMap' version='0' signature='0x2c76ce16'>
+	<members>
+		<member name='id' offset='0' vtype='TYPE_UINT64' vsubtype='TYPE_VOID' arrsize='0' flags='ALIGN_8'/>
+		<member name='string' offset='8' vtype='TYPE_STRINGPTR' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</struct>

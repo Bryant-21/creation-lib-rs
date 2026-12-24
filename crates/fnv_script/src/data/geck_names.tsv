@@ -1,0 +1,648 @@
+# table	game	index	name: actor values (xNVSE eActorVal order, GECK names), anim groups and misc stats (GECK tables)
+av	fnv	0	Aggression
+av	fnv	1	Confidence
+av	fnv	2	Energy
+av	fnv	3	Responsibility
+av	fnv	4	Mood
+av	fnv	5	Strength
+av	fnv	6	Perception
+av	fnv	7	Endurance
+av	fnv	8	Charisma
+av	fnv	9	Intelligence
+av	fnv	10	Agility
+av	fnv	11	Luck
+av	fnv	12	ActionPoints
+av	fnv	13	CarryWeight
+av	fnv	14	CritChance
+av	fnv	15	HealRate
+av	fnv	16	Health
+av	fnv	17	MeleeDamage
+av	fnv	18	DamageResist
+av	fnv	19	PoisonResist
+av	fnv	20	RadResist
+av	fnv	21	SpeedMult
+av	fnv	22	Fatigue
+av	fnv	23	Karma
+av	fnv	24	XP
+av	fnv	25	PerceptionCondition
+av	fnv	26	EnduranceCondition
+av	fnv	27	LeftAttackCondition
+av	fnv	28	RightAttackCondition
+av	fnv	29	LeftMobilityCondition
+av	fnv	30	RightMobilityCondition
+av	fnv	31	BrainCondition
+av	fnv	32	Barter
+av	fnv	33	BigGuns
+av	fnv	34	EnergyWeapons
+av	fnv	35	Explosives
+av	fnv	36	Lockpick
+av	fnv	37	Medicine
+av	fnv	38	MeleeWeapons
+av	fnv	39	Repair
+av	fnv	40	Science
+av	fnv	41	Guns
+av	fnv	42	Sneak
+av	fnv	43	Speech
+av	fnv	44	Survival
+av	fnv	45	Unarmed
+av	fnv	46	InventoryWeight
+av	fnv	47	Paralysis
+av	fnv	48	Invisibility
+av	fnv	49	Chameleon
+av	fnv	50	NightEye
+av	fnv	51	Turbo
+av	fnv	52	FireResist
+av	fnv	53	WaterBreathing
+av	fnv	54	RadiationRads
+av	fnv	55	BloodyMess
+av	fnv	56	UnarmedDamage
+av	fnv	57	Assistance
+av	fnv	58	ElectricResist
+av	fnv	59	FrostResist
+av	fnv	60	EnergyResist
+av	fnv	61	EmpResist
+av	fnv	62	Variable01
+av	fnv	63	Variable02
+av	fnv	64	Variable03
+av	fnv	65	Variable04
+av	fnv	66	Variable05
+av	fnv	67	Variable06
+av	fnv	68	Variable07
+av	fnv	69	Variable08
+av	fnv	70	Variable09
+av	fnv	71	Variable10
+av	fnv	72	IgnoreCrippledLimbs
+av	fnv	73	Dehydration
+av	fnv	74	Hunger
+av	fnv	75	SleepDeprivation
+av	fnv	76	DamageThreshold
+av	fo3	0	Aggression
+av	fo3	1	Confidence
+av	fo3	2	Energy
+av	fo3	3	Responsibility
+av	fo3	4	Mood
+av	fo3	5	Strength
+av	fo3	6	Perception
+av	fo3	7	Endurance
+av	fo3	8	Charisma
+av	fo3	9	Intelligence
+av	fo3	10	Agility
+av	fo3	11	Luck
+av	fo3	12	ActionPoints
+av	fo3	13	CarryWeight
+av	fo3	14	CritChance
+av	fo3	15	HealRate
+av	fo3	16	Health
+av	fo3	17	MeleeDamage
+av	fo3	18	DamageResist
+av	fo3	19	PoisonResist
+av	fo3	20	RadResist
+av	fo3	21	SpeedMult
+av	fo3	22	Fatigue
+av	fo3	23	Karma
+av	fo3	24	XP
+av	fo3	25	PerceptionCondition
+av	fo3	26	EnduranceCondition
+av	fo3	27	LeftAttackCondition
+av	fo3	28	RightAttackCondition
+av	fo3	29	LeftMobilityCondition
+av	fo3	30	RightMobilityCondition
+av	fo3	31	BrainCondition
+av	fo3	32	Barter
+av	fo3	33	BigGuns
+av	fo3	34	EnergyWeapons
+av	fo3	35	Explosives
+av	fo3	36	Lockpick
+av	fo3	37	Medicine
+av	fo3	38	MeleeWeapons
+av	fo3	39	Repair
+av	fo3	40	Science
+av	fo3	41	SmallGuns
+av	fo3	42	Sneak
+av	fo3	43	Speech
+av	fo3	44	UNUSED01
+av	fo3	45	Unarmed
+av	fo3	46	InventoryWeight
+av	fo3	47	Paralysis
+av	fo3	48	Invisibility
+av	fo3	49	Chameleon
+av	fo3	50	NightEye
+av	fo3	51	DetectLifeRange
+av	fo3	52	FireResist
+av	fo3	53	WaterBreathing
+av	fo3	54	RadiationRads
+av	fo3	55	BloodyMess
+av	fo3	56	UnarmedDamage
+av	fo3	57	Assistance
+av	fo3	58	ElectricResist
+av	fo3	59	FrostResist
+av	fo3	60	EnergyResist
+av	fo3	61	EmpResist
+av	fo3	62	Variable01
+av	fo3	63	Variable02
+av	fo3	64	Variable03
+av	fo3	65	Variable04
+av	fo3	66	Variable05
+av	fo3	67	Variable06
+av	fo3	68	Variable07
+av	fo3	69	Variable08
+av	fo3	70	Variable09
+av	fo3	71	Variable10
+av	fo3	72	IgnoreCrippledLimbs
+anim	fnv	0	Idle
+anim	fnv	1	DynamicIdle
+anim	fnv	2	SpecialIdle
+anim	fnv	3	Forward
+anim	fnv	4	Backward
+anim	fnv	5	Left
+anim	fnv	6	Right
+anim	fnv	7	FastForward
+anim	fnv	8	FastBackward
+anim	fnv	9	FastLeft
+anim	fnv	10	FastRight
+anim	fnv	11	DodgeForward
+anim	fnv	12	DodgeBack
+anim	fnv	13	DodgeLeft
+anim	fnv	14	DodgeRight
+anim	fnv	15	TurnLeft
+anim	fnv	16	TurnRight
+anim	fnv	17	Aim
+anim	fnv	18	AimUp
+anim	fnv	19	AimDown
+anim	fnv	20	AimIS
+anim	fnv	21	AimISUp
+anim	fnv	22	AimISDown
+anim	fnv	23	Holster
+anim	fnv	24	Equip
+anim	fnv	25	Unequip
+anim	fnv	26	AttackLeft
+anim	fnv	27	AttackLeftUp
+anim	fnv	28	AttackLeftDown
+anim	fnv	29	AttackLeftIS
+anim	fnv	30	AttackLeftISUp
+anim	fnv	31	AttackLeftISDown
+anim	fnv	32	AttackRight
+anim	fnv	33	AttackRightUp
+anim	fnv	34	AttackRightDown
+anim	fnv	35	AttackRightIS
+anim	fnv	36	AttackRightISUp
+anim	fnv	37	AttackRightISDown
+anim	fnv	38	Attack3
+anim	fnv	39	Attack3Up
+anim	fnv	40	Attack3Down
+anim	fnv	41	Attack3IS
+anim	fnv	42	Attack3ISUp
+anim	fnv	43	Attack3ISDown
+anim	fnv	44	Attack4
+anim	fnv	45	Attack4Up
+anim	fnv	46	Attack4Down
+anim	fnv	47	Attack4IS
+anim	fnv	48	Attack4ISUp
+anim	fnv	49	Attack4ISDown
+anim	fnv	50	Attack5
+anim	fnv	51	Attack5Up
+anim	fnv	52	Attack5Down
+anim	fnv	53	Attack5IS
+anim	fnv	54	Attack5ISUp
+anim	fnv	55	Attack5ISDown
+anim	fnv	56	Attack6
+anim	fnv	57	Attack6Up
+anim	fnv	58	Attack6Down
+anim	fnv	59	Attack6IS
+anim	fnv	60	Attack6ISUp
+anim	fnv	61	Attack6ISDown
+anim	fnv	62	Attack7
+anim	fnv	63	Attack7Up
+anim	fnv	64	Attack7Down
+anim	fnv	65	Attack7IS
+anim	fnv	66	Attack7ISUp
+anim	fnv	67	Attack7ISDown
+anim	fnv	68	Attack8
+anim	fnv	69	Attack8Up
+anim	fnv	70	Attack8Down
+anim	fnv	71	Attack8IS
+anim	fnv	72	Attack8ISUp
+anim	fnv	73	Attack8ISDown
+anim	fnv	74	AttackLoop
+anim	fnv	75	AttackLoopUp
+anim	fnv	76	AttackLoopDown
+anim	fnv	77	AttackLoopIS
+anim	fnv	78	AttackLoopISUp
+anim	fnv	79	AttackLoopISDown
+anim	fnv	80	AttackSpin
+anim	fnv	81	AttackSpinUp
+anim	fnv	82	AttackSpinDown
+anim	fnv	83	AttackSpinIS
+anim	fnv	84	AttackSpinISUp
+anim	fnv	85	AttackSpinISDown
+anim	fnv	86	AttackSpin2
+anim	fnv	87	AttackSpin2Up
+anim	fnv	88	AttackSpin2Down
+anim	fnv	89	AttackSpin2IS
+anim	fnv	90	AttackSpin2ISUp
+anim	fnv	91	AttackSpin2ISDown
+anim	fnv	92	AttackPower
+anim	fnv	93	AttackForwardPower
+anim	fnv	94	AttackBackPower
+anim	fnv	95	AttackLeftPower
+anim	fnv	96	AttackRightPower
+anim	fnv	97	AttackCustom1Power
+anim	fnv	98	AttackCustom2Power
+anim	fnv	99	AttackCustom3Power
+anim	fnv	100	AttackCustom4Power
+anim	fnv	101	AttackCustom5Power
+anim	fnv	102	PlaceMine
+anim	fnv	103	PlaceMineUp
+anim	fnv	104	PlaceMineDown
+anim	fnv	105	PlaceMineIS
+anim	fnv	106	PlaceMineISUp
+anim	fnv	107	PlaceMineISDown
+anim	fnv	108	PlaceMine2
+anim	fnv	109	PlaceMine2Up
+anim	fnv	110	PlaceMine2Down
+anim	fnv	111	PlaceMine2IS
+anim	fnv	112	PlaceMine2ISUp
+anim	fnv	113	PlaceMine2ISDown
+anim	fnv	114	AttackThrow
+anim	fnv	115	AttackThrowUp
+anim	fnv	116	AttackThrowDown
+anim	fnv	117	AttackThrowIS
+anim	fnv	118	AttackThrowISUp
+anim	fnv	119	AttackThrowISDown
+anim	fnv	120	AttackThrow2
+anim	fnv	121	AttackThrow2Up
+anim	fnv	122	AttackThrow2Down
+anim	fnv	123	AttackThrow2IS
+anim	fnv	124	AttackThrow2ISUp
+anim	fnv	125	AttackThrow2ISDown
+anim	fnv	126	AttackThrow3
+anim	fnv	127	AttackThrow3Up
+anim	fnv	128	AttackThrow3Down
+anim	fnv	129	AttackThrow3IS
+anim	fnv	130	AttackThrow3ISUp
+anim	fnv	131	AttackThrow3ISDown
+anim	fnv	132	AttackThrow4
+anim	fnv	133	AttackThrow4Up
+anim	fnv	134	AttackThrow4Down
+anim	fnv	135	AttackThrow4IS
+anim	fnv	136	AttackThrow4ISUp
+anim	fnv	137	AttackThrow4ISDown
+anim	fnv	138	AttackThrow5
+anim	fnv	139	AttackThrow5Up
+anim	fnv	140	AttackThrow5Down
+anim	fnv	141	AttackThrow5IS
+anim	fnv	142	AttackThrow5ISUp
+anim	fnv	143	AttackThrow5ISDown
+anim	fnv	144	Attack9
+anim	fnv	145	Attack9Up
+anim	fnv	146	Attack9Down
+anim	fnv	147	Attack9IS
+anim	fnv	148	Attack9ISUp
+anim	fnv	149	Attack9ISDown
+anim	fnv	150	AttackThrow6
+anim	fnv	151	AttackThrow6Up
+anim	fnv	152	AttackThrow6Down
+anim	fnv	153	AttackThrow6IS
+anim	fnv	154	AttackThrow6ISUp
+anim	fnv	155	AttackThrow6ISDown
+anim	fnv	156	AttackThrow7
+anim	fnv	157	AttackThrow7Up
+anim	fnv	158	AttackThrow7Down
+anim	fnv	159	AttackThrow7IS
+anim	fnv	160	AttackThrow7ISUp
+anim	fnv	161	AttackThrow7ISDown
+anim	fnv	162	AttackThrow8
+anim	fnv	163	AttackThrow8Up
+anim	fnv	164	AttackThrow8Down
+anim	fnv	165	AttackThrow8IS
+anim	fnv	166	AttackThrow8ISUp
+anim	fnv	167	AttackThrow8ISDown
+anim	fnv	168	Counter
+anim	fnv	169	stomp
+anim	fnv	170	BlockIdle
+anim	fnv	171	BlockHit
+anim	fnv	172	Recoil
+anim	fnv	173	ReloadWStart
+anim	fnv	174	ReloadXStart
+anim	fnv	175	ReloadYStart
+anim	fnv	176	ReloadZStart
+anim	fnv	177	ReloadA
+anim	fnv	178	ReloadB
+anim	fnv	179	ReloadC
+anim	fnv	180	ReloadD
+anim	fnv	181	ReloadE
+anim	fnv	182	ReloadF
+anim	fnv	183	ReloadG
+anim	fnv	184	ReloadH
+anim	fnv	185	ReloadI
+anim	fnv	186	ReloadJ
+anim	fnv	187	ReloadK
+anim	fnv	188	ReloadL
+anim	fnv	189	ReloadM
+anim	fnv	190	ReloadN
+anim	fnv	191	ReloadO
+anim	fnv	192	ReloadP
+anim	fnv	193	ReloadQ
+anim	fnv	194	ReloadR
+anim	fnv	195	ReloadS
+anim	fnv	196	ReloadW
+anim	fnv	197	ReloadX
+anim	fnv	198	ReloadY
+anim	fnv	199	ReloadZ
+anim	fnv	200	JamA
+anim	fnv	201	JamB
+anim	fnv	202	JamC
+anim	fnv	203	JamD
+anim	fnv	204	JamE
+anim	fnv	205	JamF
+anim	fnv	206	JamG
+anim	fnv	207	JamH
+anim	fnv	208	JamI
+anim	fnv	209	JamJ
+anim	fnv	210	JamK
+anim	fnv	211	JamL
+anim	fnv	212	JamM
+anim	fnv	213	JamN
+anim	fnv	214	JamO
+anim	fnv	215	JamP
+anim	fnv	216	JamQ
+anim	fnv	217	JamR
+anim	fnv	218	JamS
+anim	fnv	219	JamW
+anim	fnv	220	JamX
+anim	fnv	221	JamY
+anim	fnv	222	JamZ
+anim	fnv	223	Stagger
+anim	fnv	224	Death
+anim	fnv	225	Talking
+anim	fnv	226	PipBoy
+anim	fnv	227	JumpStart
+anim	fnv	228	JumpLoop
+anim	fnv	229	JumpLand
+anim	fnv	230	HandGrip1
+anim	fnv	231	HandGrip2
+anim	fnv	232	HandGrip3
+anim	fnv	233	HandGrip4
+anim	fnv	234	HandGrip5
+anim	fnv	235	HandGrip6
+anim	fnv	236	JumpLoopForward
+anim	fnv	237	JumpLoopBackward
+anim	fnv	238	JumpLoopLeft
+anim	fnv	239	JumpLoopRight
+anim	fnv	240	PipBoyChild
+anim	fnv	241	JumpLandForward
+anim	fnv	242	JumpLandBackward
+anim	fnv	243	JumpLandLeft
+anim	fnv	244	JumpLandRight
+misc	fnv	0	Quests Completed
+misc	fnv	1	Locations Discovered
+misc	fnv	2	People Killed
+misc	fnv	3	Creatures Killed
+misc	fnv	4	Locks Picked
+misc	fnv	5	Computers Hacked
+misc	fnv	6	Stimpaks Taken
+misc	fnv	7	Rad-X Taken
+misc	fnv	8	RadAway Taken
+misc	fnv	9	Chems Taken
+misc	fnv	10	Times Addicted
+misc	fnv	11	Mines Disarmed
+misc	fnv	12	Speech Successes
+misc	fnv	13	Pockets Picked
+misc	fnv	14	Pants Exploded
+misc	fnv	15	Books Read
+misc	fnv	16	Health From Stimpaks
+misc	fnv	17	Weapons Created
+misc	fnv	18	Health From Food
+misc	fnv	19	Water Consumed
+misc	fnv	20	Sandman Kills
+misc	fnv	21	Paralyzing Punches
+misc	fnv	22	Robots Disabled
+misc	fnv	23	Times Slept
+misc	fnv	24	Corpses Eaten
+misc	fnv	25	Mysterious Stranger Visits
+misc	fnv	26	Doctor Bags Used
+misc	fnv	27	Challenges Completed
+misc	fnv	28	Miss Fortunate Occurrences
+misc	fnv	29	Disintegrations
+misc	fnv	30	Have Limbs Crippled
+misc	fnv	31	Speech Failures
+misc	fnv	32	Items Crafted
+misc	fnv	33	Weapon Modifications
+misc	fnv	34	Items Repaired
+misc	fnv	35	Total Things Killed
+misc	fnv	36	Dismembered Limbs
+misc	fnv	37	Caravan Games Won
+misc	fnv	38	Caravan Games Lost
+misc	fnv	39	Barter Amount Traded
+misc	fnv	40	Roulette Games Played
+misc	fnv	41	Blackjack Games Played
+misc	fnv	42	Slots Games Played
+anim	fo3	0	Idle
+anim	fo3	1	DynamicIdle
+anim	fo3	2	SpecialIdle
+anim	fo3	3	Forward
+anim	fo3	4	Backward
+anim	fo3	5	Left
+anim	fo3	6	Right
+anim	fo3	7	FastForward
+anim	fo3	8	FastBackward
+anim	fo3	9	FastLeft
+anim	fo3	10	FastRight
+anim	fo3	11	DodgeForward
+anim	fo3	12	DodgeBack
+anim	fo3	13	DodgeLeft
+anim	fo3	14	DodgeRight
+anim	fo3	15	TurnLeft
+anim	fo3	16	TurnRight
+anim	fo3	17	Aim
+anim	fo3	18	AimUp
+anim	fo3	19	AimDown
+anim	fo3	20	AimIS
+anim	fo3	21	AimISUp
+anim	fo3	22	AimISDown
+anim	fo3	23	Holster
+anim	fo3	24	Equip
+anim	fo3	25	Unequip
+anim	fo3	26	AttackLeft
+anim	fo3	27	AttackLeftUp
+anim	fo3	28	AttackLeftDown
+anim	fo3	29	AttackLeftIS
+anim	fo3	30	AttackLeftISUp
+anim	fo3	31	AttackLeftISDown
+anim	fo3	32	AttackRight
+anim	fo3	33	AttackRightUp
+anim	fo3	34	AttackRightDown
+anim	fo3	35	AttackRightIS
+anim	fo3	36	AttackRightISUp
+anim	fo3	37	AttackRightISDown
+anim	fo3	38	Attack3
+anim	fo3	39	Attack3Up
+anim	fo3	40	Attack3Down
+anim	fo3	41	Attack3IS
+anim	fo3	42	Attack3ISUp
+anim	fo3	43	Attack3ISDown
+anim	fo3	44	Attack4
+anim	fo3	45	Attack4Up
+anim	fo3	46	Attack4Down
+anim	fo3	47	Attack4IS
+anim	fo3	48	Attack4ISUp
+anim	fo3	49	Attack4ISDown
+anim	fo3	50	Attack5
+anim	fo3	51	Attack5Up
+anim	fo3	52	Attack5Down
+anim	fo3	53	Attack5IS
+anim	fo3	54	Attack5ISUp
+anim	fo3	55	Attack5ISDown
+anim	fo3	56	Attack6
+anim	fo3	57	Attack6Up
+anim	fo3	58	Attack6Down
+anim	fo3	59	Attack6IS
+anim	fo3	60	Attack6ISUp
+anim	fo3	61	Attack6ISDown
+anim	fo3	62	Attack7
+anim	fo3	63	Attack7Up
+anim	fo3	64	Attack7Down
+anim	fo3	65	Attack7IS
+anim	fo3	66	Attack7ISUp
+anim	fo3	67	Attack7ISDown
+anim	fo3	68	Attack8
+anim	fo3	69	Attack8Up
+anim	fo3	70	Attack8Down
+anim	fo3	71	Attack8IS
+anim	fo3	72	Attack8ISUp
+anim	fo3	73	Attack8ISDown
+anim	fo3	74	AttackLoop
+anim	fo3	75	AttackLoopUp
+anim	fo3	76	AttackLoopDown
+anim	fo3	77	AttackLoopIS
+anim	fo3	78	AttackLoopISUp
+anim	fo3	79	AttackLoopISDown
+anim	fo3	80	AttackSpin
+anim	fo3	81	AttackSpinUp
+anim	fo3	82	AttackSpinDown
+anim	fo3	83	AttackSpinIS
+anim	fo3	84	AttackSpinISUp
+anim	fo3	85	AttackSpinISDown
+anim	fo3	86	AttackSpin2
+anim	fo3	87	AttackSpin2Up
+anim	fo3	88	AttackSpin2Down
+anim	fo3	89	AttackSpin2IS
+anim	fo3	90	AttackSpin2ISUp
+anim	fo3	91	AttackSpin2ISDown
+anim	fo3	92	AttackPower
+anim	fo3	93	AttackForwardPower
+anim	fo3	94	AttackBackPower
+anim	fo3	95	AttackLeftPower
+anim	fo3	96	AttackRightPower
+anim	fo3	97	PlaceMine
+anim	fo3	98	PlaceMineUp
+anim	fo3	99	PlaceMineDown
+anim	fo3	100	PlaceMineIS
+anim	fo3	101	PlaceMineISUp
+anim	fo3	102	PlaceMineISDown
+anim	fo3	103	PlaceMine2
+anim	fo3	104	PlaceMine2Up
+anim	fo3	105	PlaceMine2Down
+anim	fo3	106	PlaceMine2IS
+anim	fo3	107	PlaceMine2ISUp
+anim	fo3	108	PlaceMine2ISDown
+anim	fo3	109	AttackThrow
+anim	fo3	110	AttackThrowUp
+anim	fo3	111	AttackThrowDown
+anim	fo3	112	AttackThrowIS
+anim	fo3	113	AttackThrowISUp
+anim	fo3	114	AttackThrowISDown
+anim	fo3	115	AttackThrow2
+anim	fo3	116	AttackThrow2Up
+anim	fo3	117	AttackThrow2Down
+anim	fo3	118	AttackThrow2IS
+anim	fo3	119	AttackThrow2ISUp
+anim	fo3	120	AttackThrow2ISDown
+anim	fo3	121	AttackThrow3
+anim	fo3	122	AttackThrow3Up
+anim	fo3	123	AttackThrow3Down
+anim	fo3	124	AttackThrow3IS
+anim	fo3	125	AttackThrow3ISUp
+anim	fo3	126	AttackThrow3ISDown
+anim	fo3	127	AttackThrow4
+anim	fo3	128	AttackThrow4Up
+anim	fo3	129	AttackThrow4Down
+anim	fo3	130	AttackThrow4IS
+anim	fo3	131	AttackThrow4ISUp
+anim	fo3	132	AttackThrow4ISDown
+anim	fo3	133	AttackThrow5
+anim	fo3	134	AttackThrow5Up
+anim	fo3	135	AttackThrow5Down
+anim	fo3	136	AttackThrow5IS
+anim	fo3	137	AttackThrow5ISUp
+anim	fo3	138	AttackThrow5ISDown
+anim	fo3	139	BlockIdle
+anim	fo3	140	BlockHit
+anim	fo3	141	Recoil
+anim	fo3	142	ReloadA
+anim	fo3	143	ReloadB
+anim	fo3	144	ReloadC
+anim	fo3	145	ReloadD
+anim	fo3	146	ReloadE
+anim	fo3	147	ReloadF
+anim	fo3	148	ReloadG
+anim	fo3	149	ReloadH
+anim	fo3	150	ReloadI
+anim	fo3	151	ReloadJ
+anim	fo3	152	ReloadK
+anim	fo3	153	JamA
+anim	fo3	154	JamB
+anim	fo3	155	JamC
+anim	fo3	156	JamD
+anim	fo3	157	JamE
+anim	fo3	158	JamF
+anim	fo3	159	JamG
+anim	fo3	160	JamH
+anim	fo3	161	JamI
+anim	fo3	162	JamJ
+anim	fo3	163	JamK
+anim	fo3	164	Stagger
+anim	fo3	165	Death
+anim	fo3	166	Talking
+anim	fo3	167	PipBoy
+anim	fo3	168	JumpStart
+anim	fo3	169	JumpLoop
+anim	fo3	170	JumpLand
+anim	fo3	171	HandGrip1
+anim	fo3	172	HandGrip2
+anim	fo3	173	HandGrip3
+anim	fo3	174	JumpLoopForward
+anim	fo3	175	JumpLoopBackward
+anim	fo3	176	JumpLoopLeft
+anim	fo3	177	JumpLoopRight
+anim	fo3	178	PipBoyChild
+anim	fo3	179	JumpLandForward
+anim	fo3	180	JumpLandBackward
+anim	fo3	181	JumpLandLeft
+anim	fo3	182	JumpLandRight
+misc	fo3	0	Quests Completed
+misc	fo3	1	Locations Discovered
+misc	fo3	2	People Killed
+misc	fo3	3	Creatures Killed
+misc	fo3	4	Locks Picked
+misc	fo3	5	Computers Hacked
+misc	fo3	6	Stimpaks Taken
+misc	fo3	7	Rad-X Taken
+misc	fo3	8	RadAway Taken
+misc	fo3	9	Chems Taken
+misc	fo3	10	Times Addicted
+misc	fo3	11	Mines Disarmed
+misc	fo3	12	Speech Successes
+misc	fo3	13	Pockets Picked
+misc	fo3	14	Pants Exploded
+misc	fo3	15	Books Read
+misc	fo3	16	Bobbleheads Found
+misc	fo3	17	Weapons Created
+misc	fo3	18	People Mezzed
+misc	fo3	19	Captives Rescued
+misc	fo3	20	Sandman Kills
+misc	fo3	21	Paralyzing Punches
+misc	fo3	22	Robots Disabled
+misc	fo3	23	Contracts Completed
+misc	fo3	24	Corpses Eaten
+misc	fo3	25	Mysterious Stranger Visits

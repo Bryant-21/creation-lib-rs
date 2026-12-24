@@ -1,0 +1,8 @@
+<class name='hkbVariableBindingSet' version='2' signature='0xe942f339' parent='hkReferencedObject'>
+	<members>
+		<member name='bindings' ctype='hkbVariableBindingSetBinding' offset='16' vtype='TYPE_ARRAY' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='indexOfBindingToEnable' offset='32' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='hasOutputBinding' offset='36' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='initializedOffsets' offset='37' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+	</members>
+</class>

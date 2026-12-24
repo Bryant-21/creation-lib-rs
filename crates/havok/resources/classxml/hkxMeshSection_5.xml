@@ -1,0 +1,11 @@
+<class name='hkxMeshSection' version='5' signature='0x54533691' parent='hkReferencedObject'>
+	<members>
+		<member name='vertexBuffer' ctype='hkxVertexBuffer' offset='16' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='indexBuffers' ctype='hkxIndexBuffer' offset='24' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='material' ctype='hkxMaterial' offset='40' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='userChannels' ctype='hkReferencedObject' offset='48' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='vertexAnimations' ctype='hkxVertexAnimation' offset='64' vtype='TYPE_ARRAY' vsubtype='TYPE_POINTER' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='linearKeyFrameHints' offset='80' vtype='TYPE_ARRAY' vsubtype='TYPE_REAL' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='boneMatrixMap' ctype='hkMeshBoneIndexMapping' offset='96' vtype='TYPE_ARRAY' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

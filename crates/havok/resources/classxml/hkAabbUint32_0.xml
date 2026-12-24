@@ -1,0 +1,10 @@
+<struct name='hkAabbUint32' version='0' signature='0x011e7c11'>
+	<members>
+		<member name='min' offset='0' vtype='TYPE_UINT32' vsubtype='TYPE_VOID' arrsize='3' flags='ALIGN_16'/>
+		<member name='expansionMin' offset='12' vtype='TYPE_UINT8' vsubtype='TYPE_VOID' arrsize='3' flags='FLAGS_NONE'/>
+		<member name='expansionShift' offset='15' vtype='TYPE_UINT8' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='max' offset='16' vtype='TYPE_UINT32' vsubtype='TYPE_VOID' arrsize='3' flags='FLAGS_NONE'/>
+		<member name='expansionMax' offset='28' vtype='TYPE_UINT8' vsubtype='TYPE_VOID' arrsize='3' flags='FLAGS_NONE'/>
+		<member name='shapeKeyByte' offset='31' vtype='TYPE_UINT8' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</struct>

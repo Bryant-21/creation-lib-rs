@@ -1,0 +1,24 @@
+[package]
+name = "swf_native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "swf_native"
+
+[dependencies]
+source_vfs = { path = "../source_vfs" }
+as3_native = { path = "../as3" }
+flate2 = "1.1.9"
+swf = "0.3.0"
+tiny-skia = "0.12.0"
+serde_json = "1"
+base64 = "0.22"
+roxmltree = { workspace = true }
+vtracer = "=0.6.5"
+visioncortex = "=0.8.10"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "dds"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+sha2 = "0.10"

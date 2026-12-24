@@ -1,0 +1,7 @@
+<class name='hkpWheelConstraintData' version='0' signature='0x55e3aca0' parent='hkpConstraintData'>
+	<members>
+		<member name='atoms' ctype='hkpWheelConstraintDataAtoms' offset='32' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='0' flags='ALIGN_16'/>
+		<member name='initialAxleInB' offset='368' vtype='TYPE_VECTOR4' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='initialSteeringAxisInB' offset='384' vtype='TYPE_VECTOR4' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

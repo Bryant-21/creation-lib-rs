@@ -1,0 +1,9 @@
+<struct name='hkbPoweredRagdollControlData' version='3' signature='0x0f5ba21b'>
+	<members>
+		<member name='maxForce' offset='0' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='ALIGN_16'/>
+		<member name='tau' offset='4' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='damping' offset='8' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='proportionalRecoveryVelocity' offset='12' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='constantRecoveryVelocity' offset='16' vtype='TYPE_REAL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</struct>

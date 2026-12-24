@@ -1,0 +1,22 @@
+[package]
+name = "world_renderer_native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "world_renderer_native"
+crate-type = ["rlib"]
+
+[dependencies]
+esp_authoring_core = { path = "../esp" }
+libz-sys = { version = "1.1", default-features = false, features = ["static", "libc"] }
+mk_core = { path = "../mk_core" }
+rayon = "1"
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+bytes = "1.11.1"
+parity = { path = "../parity" }
+smol_str = "0.3.6"

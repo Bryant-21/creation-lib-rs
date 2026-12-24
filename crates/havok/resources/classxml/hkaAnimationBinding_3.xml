@@ -1,0 +1,17 @@
+<class name='hkaAnimationBinding' version='3' signature='0x0faf9150' parent='hkReferencedObject'>
+	<enums>
+		<enum name='BlendHint' flags='00000000'>
+			<enumitem name='NORMAL' value='0'/>
+			<enumitem name='ADDITIVE_DEPRECATED' value='1'/>
+			<enumitem name='ADDITIVE' value='2'/>
+		</enum>
+	</enums>
+	<members>
+		<member name='originalSkeletonName' offset='16' vtype='TYPE_STRINGPTR' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='animation' ctype='hkaAnimation' offset='24' vtype='TYPE_POINTER' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='transformTrackToBoneIndices' offset='32' vtype='TYPE_ARRAY' vsubtype='TYPE_INT16' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='floatTrackToFloatSlotIndices' offset='48' vtype='TYPE_ARRAY' vsubtype='TYPE_INT16' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='partitionIndices' offset='64' vtype='TYPE_ARRAY' vsubtype='TYPE_INT16' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='blendHint' etype='BlendHint' offset='80' vtype='TYPE_ENUM' vsubtype='TYPE_INT8' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

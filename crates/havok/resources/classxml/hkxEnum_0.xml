@@ -1,0 +1,5 @@
+<class name='hkxEnum' version='0' signature='0x1c2818cd' parent='hkReferencedObject'>
+	<members>
+		<member name='items' ctype='hkxEnumItem' offset='16' vtype='TYPE_ARRAY' vsubtype='TYPE_STRUCT' arrsize='0' flags='FLAGS_NONE'/>
+	</members>
+</class>

@@ -1,0 +1,27 @@
+[package]
+name = "ui_kit"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+audio_native = { path = "../audio" }
+cpal = "0.18.2"
+chrono ={ version = "0.4", default-features = false, features = ["clock"] }
+dear-app = "0.21"
+dear-imgui-rs = { version = "0.21", features = ["freetype"] }
+dear-imgui-wgpu = "0.21"
+dear-imguizmo = "0.21"
+glam = "0.34"
+image = { version = "0.25", default-features = false, features = ["png"] }
+log = { version = "0.4", features = ["std"] }
+mk_core = { path = "../mk_core" }
+pollster = "1.0"
+pulldown-cmark = { version = "0.13", default-features = false }
+regex = "1"
+rfd = "0.17"
+serde_json = "1.0.145"
+winit = "0.30"
+
+[dev-dependencies]
+tempfile = "3"

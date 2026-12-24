@@ -1,0 +1,11 @@
+<class name='BSEventEveryNEventsModifier' version='1' signature='0x0320ef75' parent='hkbModifier'>
+	<members>
+		<member name='eventToCheckFor' ctype='hkbEventProperty' offset='88' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='eventToSend' ctype='hkbEventProperty' offset='104' vtype='TYPE_STRUCT' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='numberOfEventsBeforeSend' offset='120' vtype='TYPE_INT8' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='minimumNumberOfEventsBeforeSend' offset='121' vtype='TYPE_INT8' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='randomizeNumberOfEvents' offset='122' vtype='TYPE_BOOL' vsubtype='TYPE_VOID' arrsize='0' flags='FLAGS_NONE'/>
+		<member name='numberOfEventsSeen' offset='124' vtype='TYPE_INT32' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+		<member name='calculatedNumberOfEventsBeforeSend' offset='128' vtype='TYPE_INT8' vsubtype='TYPE_VOID' arrsize='0' flags='SERIALIZE_IGNORED'/>
+	</members>
+</class>

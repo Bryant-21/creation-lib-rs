@@ -13,6 +13,17 @@ jobs:
           submodules: recursive
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # dear-imgui-rs `freetype` finds FreeType through vcpkg; the static triplet matches +crt-static.
+      - name: Cache vcpkg FreeType
+        uses: actions/cache@v4
+        with:
+          path: C:/vcpkg/installed
+          key: vcpkg-freetype-x64-windows-static-v1
+      - name: Install FreeType
+        shell: pwsh
+        run: |
+          vcpkg install "freetype[core]:x64-windows-static"
+          "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Build
         run: cargo build --locked --workspace --all-targets
       # Tests that need game files or recorded goldens skip: MK_PARITY_DIR and *_EXTRACTED_DIR are never set here.

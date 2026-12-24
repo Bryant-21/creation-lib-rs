@@ -169,6 +169,7 @@ fn frozen_build_uses_only_the_packaged_payload() {
     let root = b.ensure(&Op::none()).unwrap();
     b.builder.frozen = true;
     b.builder.packaged = root.clone();
+    b.builder.source = b.builder.cache.join("no-source-in-a-packaged-app");
     let calls = b.calls.borrow().len();
     assert_eq!(b.ensure(&Op::none()).unwrap(), root);
     assert_eq!(b.calls.borrow().len(), calls);
@@ -194,4 +195,18 @@ fn frozen_helper_dispatch_is_early_exact_and_inert_for_normal_args() {
         ),
         Some(1)
     );
+}
+
+#[test]
+fn host_finds_the_filespace_source_in_either_checkout_layout() {
+    for layout in ["crates", "creation-lib-rs/crates"] {
+        let root = tempfile::tempdir().unwrap();
+        let host = mod_manager::host::HostPaths::new(root.path().join("data"), root.path(), root.path().join("app.exe"));
+        assert!(host.native_builder().frozen);
+        let source = root.path().join(layout).join("mod_manager_vfs");
+        std::fs::create_dir_all(&source).unwrap();
+        let builder = host.native_builder();
+        assert!(!builder.frozen);
+        assert_eq!(builder.source, source);
+    }
 }

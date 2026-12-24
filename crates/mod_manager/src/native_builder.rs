@@ -147,7 +147,7 @@ impl Builder {
         source_fingerprint(&self.source)
     }
 
-    /// Checks a built payload folder against its receipt and the current source.
+    /// Checks a built payload folder against its receipt and, in a checkout, the current source.
     pub fn validate(&self, root: &Path, op: &Op) -> Result<PathBuf> {
         let root = std::path::absolute(root)?;
         reject_links(&root)?;
@@ -162,7 +162,7 @@ impl Builder {
             ));
         }
         let record = read_json(&receipt)?;
-        if record["abi"] != 1 || record["source"] != self.source_fingerprint()? {
+        if record["abi"] != 1 || (!self.frozen && record["source"] != self.source_fingerprint()?) {
             return Err(Error::invalid(
                 "The app's native filespace build differs from its source version. Repair/rebuild this app.",
             ));

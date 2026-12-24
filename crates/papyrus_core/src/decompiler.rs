@@ -1150,8 +1150,13 @@ fn inline_temps(stmts: Vec<Stmt>, changed: &mut bool) -> Vec<Stmt> {
                     }
                 }
                 if let Some(next) = iter.peek() {
-                    // The temp also stays when it is the object being written to: `temp = X as Y`, `temp.Prop = value`.
-                    let written_to = matches!(next, Stmt::AssignStmt { target, .. } if expr_references(target, name));
+                    // The temp also stays when its one use is not substituted below: it is the object being written to
+                    // (`temp = X as Y`, `temp.Prop = value`), or a branch or loop body reuses it (the call would be lost).
+                    let kept = match next {
+                        Stmt::AssignStmt { target, .. } => expr_references(target, name),
+                        Stmt::IfStmt { condition, .. } | Stmt::WhileStmt { condition, .. } => !expr_references(condition, name),
+                        _ => false,
+                    };
                     let mut count = 0;
                     let mut counter = |expr: &Expr| {
                         if let Expr::NameExpr { name: used, .. } = expr {
@@ -1160,7 +1165,7 @@ fn inline_temps(stmts: Vec<Stmt>, changed: &mut bool) -> Vec<Stmt> {
                     };
                     visit_stmt(next, &mut counter);
                     let used_later = iter.clone().skip(1).any(|stmt| references(&stmt, name));
-                    if count == 1 && !used_later && !written_to {
+                    if count == 1 && !used_later && !kept {
                         let mut next = iter.next().unwrap();
                         match &mut next {
                             Stmt::IfStmt { condition, .. } | Stmt::WhileStmt { condition, .. } => {
@@ -1319,10 +1324,16 @@ fn decompile_body(
             .iter()
             .map(|p| p.name.to_lowercase())
             .collect();
+        // An unused local named like a property (its own or a parent's) would hide it from the decompiled body.
+        let used = |name: &str| {
+            function.instructions.iter().flat_map(|i| &i.args).any(|a| a.value_type == 1 && a.data.as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+        };
+        let hides_property = |local: &str| !used(local) && used(&format!("::{local}_var"));
         for local in &function.locals {
             let source = source_name(&local.name);
             let ty = normalize(&local.ty);
             if local.name.eq_ignore_ascii_case("::nonevar")
+                || hides_property(&local.name)
                 || source.is_empty()
                 || declared.contains(&source.to_lowercase())
                 || ty.is_empty()
@@ -2150,6 +2161,16 @@ mod tests {
                 assert_eq!(actual, case["expected"], "case {index}");
             }
         }
+    }
+
+    #[test]
+    fn a_call_before_a_branch_that_reuses_its_temp_is_kept() {
+        let source = "Scriptname LostCall\nBool Function Touch(Int i)\nReturn True\nEndFunction\nFunction F(Bool flag)\nTouch(1)\nIf flag\nTouch(2)\nEndIf\nEndFunction\n";
+        let compiled = crate::compiler::compile_source(source, &[], crate::profile::Game::SkyrimSe, None);
+        assert!(compiled.ok, "{:?}", compiled.diagnostics);
+        let pex = parse_pex_bytes(&compiled.pex_bytes.unwrap()).unwrap();
+        let text = crate::emitter::emit_script(&decompile(&pex, &DecompileOptions::default()).unwrap());
+        assert!(text.contains("Touch(1)") && text.contains("Touch(2)"), "{text}");
     }
 
     #[test]

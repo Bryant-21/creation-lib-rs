@@ -5,7 +5,8 @@
 use crate::native_builder::Builder;
 use std::path::{Path, PathBuf};
 
-const SOURCE: &str = "crates/mod_manager_vfs";
+/// The apps' public repositories hold this library in a submodule.
+const SOURCES: [&str; 2] = ["crates/mod_manager_vfs", "creation-lib-rs/crates/mod_manager_vfs"];
 
 #[derive(Debug, Clone)]
 pub struct HostPaths {
@@ -54,7 +55,8 @@ impl HostPaths {
     /// checkout has the source and builds into `cache`; a packaged app has only the payload
     /// (`frozen`), so it never needs a compiler.
     pub fn native_builder(&self) -> Builder {
-        let source = self.code_root.join(SOURCE);
+        let [local, submodule] = SOURCES.map(|source| self.code_root.join(source));
+        let source = if submodule.is_dir() { submodule } else { local };
         Builder {
             frozen: !source.is_dir(),
             source,

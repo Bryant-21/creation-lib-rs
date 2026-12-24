@@ -7,6 +7,7 @@ pub mod creature_ragdoll;
 pub mod expr;
 pub mod fbx_import;
 pub mod fo4_block_types;
+pub mod fo4_layout;
 pub mod fo76_collision;
 pub mod ground_assembly;
 mod hidden_faces;

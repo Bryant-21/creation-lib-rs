@@ -12,7 +12,10 @@ use crate::abc::file::*;
 use crate::abc::pool::{ConstantPool, NsKind};
 use crate::ast::*;
 use crate::diag::{Diagnostic, Result, Span, Stage};
-use crate::types::{TOP_LEVEL_TYPES, builtin_super, split_qualified};
+use crate::types::{
+    DISPLAY_NUMBERS, Numeric, TOP_LEVEL_TYPES, binary_numeric, builtin_super, declared_numeric,
+    merged_numeric, split_qualified,
+};
 
 /// Scope depth once the script initialiser has pushed the global object, before any ancestor.
 const SCRIPT_INIT_SCOPE_DEPTH: u32 = 1;
@@ -920,6 +923,7 @@ fn script_init_code(plans: &[ClassPlan<'_>]) -> CodeBuilder {
 
 struct BodyGen<'a> {
     pool: &'a mut ConstantPool,
+    class: &'a ClassDecl,
     members: &'a HashSet<String>,
     static_members: &'a HashSet<String>,
     lookup_namespaces: &'a [u32],
@@ -930,6 +934,8 @@ struct BodyGen<'a> {
     public_ns: u32,
     code: CodeBuilder,
     locals: HashMap<String, u32>,
+    /// The declared type of the numeric locals, by register.
+    numeric_locals: HashMap<u32, Numeric>,
     next_local: u32,
     /// Scratch registers handed back by `release`. Scaleform's register file
     /// mishandles methods with more than 64 locals, so temporaries are reused.
@@ -948,6 +954,7 @@ fn compile_method_body(
     let public_ns = abc.pool.namespace(NsKind::PackageNamespace, "");
     let mut builder = BodyGen {
         pool: &mut abc.pool,
+        class: plan.decl,
         members: &plan.members,
         static_members: &plan.static_members,
         lookup_namespaces: &plan.lookup_namespaces,
@@ -957,6 +964,7 @@ fn compile_method_body(
         public_ns,
         code: CodeBuilder::new(),
         locals: HashMap::new(),
+        numeric_locals: HashMap::new(),
         next_local: 1,
         free_temps: Vec::new(),
         loops: Vec::new(),
@@ -964,7 +972,7 @@ fn compile_method_body(
     for p in &f.sig.params {
         let slot = builder.next_local;
         builder.next_local += 1;
-        builder.locals.insert(p.name.clone(), slot);
+        builder.declare_local(&p.name, slot, &p.type_ref);
     }
 
     // Every method body establishes `this` as its scope first; a constructor
@@ -1103,9 +1111,16 @@ impl BodyGen<'_> {
                 }
                 let slot = self.next_local;
                 self.next_local += 1;
+                let is_number = declared_numeric(&v.type_ref) == Some(Numeric::Number);
                 match &v.init {
+                    Some(init) if is_number => self.number_value(init)?,
                     Some(init) => {
                         self.expr_value(init)?;
+                    }
+                    // Scaleform rejects a method where null and a number reach the same register.
+                    None if is_number => {
+                        let nan = self.pool.double(f64::NAN);
+                        self.code.emit(Op::PushDouble(nan));
                     }
                     // An uninitialised typed local still has to hold something
                     // the verifier accepts before it is read.
@@ -1113,7 +1128,7 @@ impl BodyGen<'_> {
                         self.code.emit(Op::PushNull);
                     }
                 }
-                self.locals.insert(v.name.clone(), slot);
+                self.declare_local(&v.name, slot, &v.type_ref);
                 self.code.emit(Op::SetLocal(slot));
                 Ok(())
             }
@@ -1214,7 +1229,11 @@ impl BodyGen<'_> {
                     .emit(Op::GetLocal(index));
                 self.code
                     .emit(if *each { Op::NextValue } else { Op::NextName });
-                self.code.emit(Op::SetLocal(self.locals[&variable.name]));
+                let slot = self.locals[&variable.name];
+                if self.is_number_local(slot) {
+                    self.code.emit(Op::ConvertD);
+                }
+                self.code.emit(Op::SetLocal(slot));
                 self.loops.push((end, top));
                 self.statement(body)?;
                 self.loops.pop();
@@ -1354,6 +1373,7 @@ impl BodyGen<'_> {
             Expr::Ident(name, _) => self.locals.get(name).copied(),
             _ => None,
         };
+        let is_number_local = local.is_some_and(|slot| self.is_number_local(slot));
         let mut receiver = None;
         let mut index = None;
         let mut property = None;
@@ -1426,6 +1446,12 @@ impl BodyGen<'_> {
                     ));
                 }
             });
+            let result = binary_numeric(operator, Some(Numeric::Number), self.numeric(value));
+            if is_number_local && result != Some(Numeric::Number) {
+                self.code.emit(Op::ConvertD);
+            }
+        } else if is_number_local {
+            self.number_value(value)?;
         } else {
             self.expr_value(value)?;
         }
@@ -1688,18 +1714,145 @@ impl BodyGen<'_> {
                 otherwise,
                 ..
             } => {
-                let alternate = self.code.new_label();
-                let end = self.code.new_label();
-                self.expr_value(cond)?;
-                self.code.emit(Op::IfFalse(alternate));
-                self.expr_value(then)?;
-                self.code.emit(Op::Jump(end));
-                self.code.place(alternate);
-                self.expr_value(otherwise)?;
-                self.code.place(end);
+                let kind = self.meeting(then, otherwise);
+                self.conditional(cond, then, otherwise, kind)?;
             }
         }
         Ok(())
+    }
+
+    fn conditional(
+        &mut self,
+        cond: &Expr,
+        then: &Expr,
+        otherwise: &Expr,
+        kind: Option<Numeric>,
+    ) -> Result<()> {
+        let alternate = self.code.new_label();
+        let end = self.code.new_label();
+        self.expr_value(cond)?;
+        self.code.emit(Op::IfFalse(alternate));
+        self.value_as(then, kind)?;
+        self.code.emit(Op::Jump(end));
+        self.code.place(alternate);
+        self.value_as(otherwise, kind)?;
+        self.code.place(end);
+        Ok(())
+    }
+
+    fn declare_local(&mut self, name: &str, slot: u32, ty: &TypeRef) {
+        self.locals.insert(name.to_string(), slot);
+        if let Some(kind) = declared_numeric(ty) {
+            self.numeric_locals.insert(slot, kind);
+        }
+    }
+
+    fn is_number_local(&self, slot: u32) -> bool {
+        self.numeric_locals.get(&slot) == Some(&Numeric::Number)
+    }
+
+    /// Emit `e` for a place that other paths reach with a value of `kind`. Scaleform types the place Number when
+    /// an integer and a Number meet there, but converts neither, so arithmetic then reads the integer's bits as
+    /// a double. A conversion after that point is skipped: the value already counts as a Number.
+    fn value_as(&mut self, e: &Expr, kind: Option<Numeric>) -> Result<()> {
+        match (kind, negative_literal(e)) {
+            (Some(Numeric::Number), _) => self.number_value(e),
+            (Some(Numeric::Integer), Some(v)) => self.expr_value(&Expr::Int(v, e.span())),
+            _ => self.expr_value(e),
+        }
+    }
+
+    fn number_value(&mut self, e: &Expr) -> Result<()> {
+        match e {
+            Expr::Int(v, span) => self.expr_value(&Expr::Number(*v as f64, *span)),
+            Expr::Conditional {
+                cond,
+                then,
+                otherwise,
+                ..
+            } => self.conditional(cond, then, otherwise, Some(Numeric::Number)),
+            _ => {
+                self.expr_value(e)?;
+                if self.numeric(e) != Some(Numeric::Number) && negative_literal(e).is_none() {
+                    self.code.emit(Op::ConvertD);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// The kind both values need where they meet, or `None` when either may be something else than a number.
+    fn meeting(&self, a: &Expr, b: &Expr) -> Option<Numeric> {
+        let kind = |e: &Expr| match e {
+            Expr::Member { name, .. } if DISPLAY_NUMBERS.contains(&name.as_str()) => {
+                Some(Numeric::Number)
+            }
+            _ => self.numeric(e),
+        };
+        merged_numeric(kind(a), kind(b))
+    }
+
+    fn numeric(&self, e: &Expr) -> Option<Numeric> {
+        match e {
+            Expr::Int(v, _) if i32::try_from(*v).is_ok() => Some(Numeric::Integer),
+            Expr::Int(..) | Expr::Number(..) => Some(Numeric::Number),
+            Expr::Ident(name, _) => match self.locals.get(name) {
+                Some(slot) => self.numeric_locals.get(slot).copied(),
+                None if name == "NaN" => Some(Numeric::Number),
+                None => self.member_numeric(name, false),
+            },
+            Expr::Member { object, name, .. } => match &**object {
+                Expr::This(_) => self.member_numeric(name, false),
+                Expr::Ident(class, _) if class == "Math" || class == "Number" => {
+                    Some(Numeric::Number)
+                }
+                _ => None,
+            },
+            Expr::Call { callee, .. } => match &**callee {
+                Expr::Ident(name, _) if name == "Number" => Some(Numeric::Number),
+                Expr::Ident(name, _) if name == "int" || name == "uint" => Some(Numeric::Integer),
+                Expr::Ident(name, _) => self.member_numeric(name, true),
+                Expr::Member { object, name, .. } => match &**object {
+                    Expr::This(_) => self.member_numeric(name, true),
+                    Expr::Ident(class, _) if class == "Math" => Some(Numeric::Number),
+                    _ => None,
+                },
+                _ => None,
+            },
+            Expr::Unary { op, operand, .. } => match op {
+                UnOp::Neg if negative_literal(e).is_some() => Some(Numeric::Integer),
+                UnOp::Neg => Some(Numeric::Number),
+                UnOp::Plus => self.numeric(operand),
+                UnOp::BitNot => Some(Numeric::Integer),
+                _ => None,
+            },
+            Expr::Binary {
+                op: BinOp::And | BinOp::Or,
+                lhs,
+                rhs,
+                ..
+            } => self.meeting(lhs, rhs),
+            Expr::Binary { op, lhs, rhs, .. } => {
+                binary_numeric(*op, self.numeric(lhs), self.numeric(rhs))
+            }
+            Expr::Conditional {
+                then, otherwise, ..
+            } => self.meeting(then, otherwise),
+            _ => None,
+        }
+    }
+
+    fn member_numeric(&self, name: &str, called: bool) -> Option<Numeric> {
+        self.class.members.iter().find_map(|member| match member {
+            Member::Var(v) if v.name == name && !called => declared_numeric(&v.type_ref),
+            Member::Function(f) if f.name == name => match (f.accessor, called) {
+                (Accessor::Getter, false) | (Accessor::None, true) => {
+                    declared_numeric(&f.sig.return_type)
+                }
+                _ => None,
+            },
+            _ => None,
+        })
     }
 
     fn binary(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr, span: Span) -> Result<()> {
@@ -1707,7 +1860,8 @@ impl BodyGen<'_> {
         // so they branch rather than reducing to an opcode.
         if matches!(op, BinOp::And | BinOp::Or) {
             let end = self.code.new_label();
-            self.expr_value(lhs)?;
+            let kind = self.meeting(lhs, rhs);
+            self.value_as(lhs, kind)?;
             self.code.emit(Op::Dup);
             self.code.emit(if op == BinOp::And {
                 Op::IfFalse(end)
@@ -1715,7 +1869,7 @@ impl BodyGen<'_> {
                 Op::IfTrue(end)
             });
             self.code.emit(Op::Pop);
-            self.expr_value(rhs)?;
+            self.value_as(rhs, kind)?;
             self.code.place(end);
             return Ok(());
         }
@@ -1766,6 +1920,21 @@ impl BodyGen<'_> {
                 span,
             )),
         }
+    }
+}
+
+/// The value of `-1` and the like. The source means an integer, but `negate` leaves a Number.
+fn negative_literal(e: &Expr) -> Option<i64> {
+    match e {
+        Expr::Unary {
+            op: UnOp::Neg,
+            operand,
+            ..
+        } => match **operand {
+            Expr::Int(v, _) => i32::try_from(v).ok().map(|_| -v),
+            _ => None,
+        },
+        _ => None,
     }
 }
 

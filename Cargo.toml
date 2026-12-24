@@ -1,6 +1,6 @@
 [workspace]
 members = ["crates/*"]
-exclude = ["crates/mod_manager_vfs", "third_party/dear-imgui-cte-sys", "third_party/dear-imgui-cte", "third_party/opus-decoder"]
+exclude = ["crates/mod_manager_vfs", "third_party/dear-imgui-cte-sys", "third_party/dear-imgui-cte", "third_party/opus-decoder", "crates/conversion"]
 resolver = "3"
 
 [workspace.dependencies]

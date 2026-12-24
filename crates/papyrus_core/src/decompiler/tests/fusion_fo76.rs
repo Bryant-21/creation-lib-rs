@@ -287,3 +287,23 @@ EndFunction
         assert!(text.contains(wanted), "{wanted} missing in\n{text}");
     }
 }
+
+#[test]
+fn starfield_only_events_of_a_state_are_declared_outside_it() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Tank.psc"), "Scriptname Tank\nEvent OnDestroyed(Int aiStage)\nEndEvent\n").unwrap();
+    let probe = "Scriptname Probe extends Tank
+State Flying
+Event OnDestroyed(Int aiStage)
+    GotoState(\"\")
+EndEvent
+EndState
+";
+    let compiled = crate::compiler::compile_source(probe, &[dir.path().to_string_lossy().into_owned()], crate::profile::Game::Fo4, None);
+    assert!(compiled.ok, "{:?}", compiled.diagnostics);
+    let pex = parse_pex_bytes(&compiled.pex_bytes.unwrap()).unwrap();
+    let options = DecompileOptions { starfield_events: true, ..Default::default() };
+    let script = decompile(&pex, &options).unwrap();
+    assert!(script.events.iter().any(|e| e.name == "OnDestroyed" && e.params.len() == 1 && e.body.is_empty()));
+    assert_eq!(script.states[0].events.len(), 1);
+}

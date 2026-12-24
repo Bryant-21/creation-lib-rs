@@ -1830,6 +1830,34 @@ fn serialize_block(
     Ok(buf)
 }
 
+/// Gives `block` the default of every field `header`'s version has and the block lacks, and returns their names. The writer
+/// skips a field that is not there, which leaves the block shorter than its reader expects.
+pub(crate) fn fill_absent_fields(block: &mut NifBlock, header: &NifHeader, schema: &NifSchema) -> Vec<&'static str> {
+    let mut filled = Vec::new();
+    for entry in schema.get_all_field_plan(&block.type_name) {
+        let fdef = entry.fdef;
+        if fdef.calc.is_some() || block.fields.contains_key(entry.key.as_str()) || block.fields.contains_key(fdef.name) {
+            continue;
+        }
+        if should_write_field(
+            fdef,
+            &block.fields,
+            &block.type_name,
+            schema,
+            header.version_packed,
+            header.user_version,
+            header.bs_version,
+        ) {
+            // `default_value_for_field` leaves 0 for a default written in hex, and the callers of `add_block` build on that.
+            let bits = fdef.default.and_then(|text| u64::from_str_radix(text.strip_prefix("0x")?, 16).ok());
+            let value = bits.map_or_else(|| crate::model::default_value_for_field(fdef, schema), NifValue::UInt);
+            block.fields.insert(entry.key.clone(), value);
+            filled.push(fdef.name);
+        }
+    }
+    filled
+}
+
 fn raw_block_bytes_if_unchanged(block: &NifBlock, raw_context_ok: bool) -> Option<Vec<u8>> {
     if !raw_context_ok {
         return None;

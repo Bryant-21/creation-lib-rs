@@ -3,13 +3,14 @@ use crate::btd::{BtdFile, BtdHeader, BtdTileCacheStats, CellTextureSet};
 use crate::btd::QuadrantTextureSet;
 use crate::diagnostics::{CellDiagnostic, TerrainDiagnostics};
 use crate::global_blend::{
-    GlobalLandscapeBlend, LAND_QUADRANT_VERTICES, SourceAlphaLookup,
+    GlobalLandscapeBlend, LAND_QUADRANT_VERTICES, NativeLand, SourceAlphaLookup,
     collect_required_source_ltex_object_ids_profiled, fo76_layer_alpha_passes,
 };
 use crate::height_resample::{
     AxisTap, LANCZOS2_REACH, LANCZOS2_TAPS, build_axis_taps, clamp_offset_index, lanczos2_kernel,
 };
 use crate::land_encode::{encode_vhgt, generate_vnml};
+use crate::land_fit::land_vtxt;
 use crate::texture_bridge::{ConvertedTerrainGrass, ConvertedTerrainTexture, TextureManifest};
 #[cfg(test)]
 use crate::texture_layers::{decode_alpha_layers, map_cell_layers};
@@ -1492,6 +1493,8 @@ fn convert_btd_inner(
     if lanczos_heights.is_some() {
         btd.release_heights_before_cell_row(i64::MAX);
     }
+    let native_land = NativeLand::new(&global_blend, grassy_source_ltex_object_ids(&emitted_textures))
+        .map_err(AuthoringEmitError::Message)?;
     push_measured_timing(
         &mut timings,
         "metadata_and_texture_setup.build_global_landscape_blend.sample_and_materialize_vertices_exclusive",
@@ -1901,6 +1904,7 @@ fn convert_btd_inner(
                             cell_x,
                             cell_y,
                             &global_blend,
+                            &native_land,
                             &textures_by_source_usage,
                             &options.plugin_name,
                             &mut dropped_texture_layers,
@@ -2791,6 +2795,14 @@ fn object_id_from_source_form_key(value: &str) -> Option<u32> {
 struct SourceTextureUsageKey {
     ltex: String,
     gcvr: Option<String>,
+}
+
+fn grassy_source_ltex_object_ids(textures: &[EmittedTexture]) -> HashSet<u32> {
+    textures
+        .iter()
+        .filter(|texture| !texture.grass_object_ids.is_empty())
+        .filter_map(|texture| object_id_from_source_form_key(&texture.converted.source_ltex_form_key))
+        .collect()
 }
 
 fn index_textures_by_source_usage(
@@ -4747,6 +4759,7 @@ fn build_land_texture_fields(
     cell_x: i32,
     cell_y: i32,
     global_blend: &GlobalLandscapeBlend,
+    native_land: &NativeLand,
     textures_by_source_usage: &HashMap<SourceTextureUsageKey, &EmittedTexture>,
     plugin_name: &str,
     dropped_texture_layers: &mut u32,
@@ -4769,6 +4782,7 @@ fn build_land_texture_fields(
     let mut no_ground_cover_layer_count = 0u32;
     let mut btd4_layer_object_ids = vec![None; 32];
     let mut btd4_source_layer_object_ids = vec![None; 32];
+    let land_layers = native_land.cell_layers(cell_x, cell_y).map_err(AuthoringEmitError::Message)?;
 
     for quadrant in 0..4u8 {
         let Some(quadrant_blend) = global_blend
@@ -4783,72 +4797,50 @@ fn build_land_texture_fields(
             })?,
         );
 
-        let base_texture = texture_for_source_ltex_object_id(
-            quadrant_blend.base_source_ltex_object_id,
-            textures_by_source_usage,
-        )
-        .ok_or_else(|| {
-            AuthoringEmitError::Message(format!(
-                "missing converted plain LTEX for source {:06X} used as BTXT in cell ({cell_x},{cell_y}) quadrant {quadrant}",
-                quadrant_blend.base_source_ltex_object_id
-            ))
-        })?;
-        count_texture_layer_ground_cover(
-            base_texture.converted.source_gcvr_form_key.is_some(),
-            &mut ground_cover_layer_count,
-            &mut no_ground_cover_layer_count,
-        );
-        fields.push(LandTextureField::Layer {
-            signature: "BTXT",
-            texture_object_id: base_texture.ltex_object_id,
-            plugin_name: plugin_name.to_owned(),
-            quadrant,
-            layer: -1,
-        });
-        layer_count = layer_count.saturating_add(1);
-        let btd4_base = quadrant as usize * 8;
-        btd4_layer_object_ids[btd4_base] = Some(base_texture.ltex_object_id);
-        btd4_source_layer_object_ids[btd4_base] = Some(quadrant_blend.base_source_ltex_object_id);
+        let converted = |source_ltex_object_id: u32| {
+            texture_for_source_ltex_object_id(source_ltex_object_id, textures_by_source_usage).ok_or_else(|| {
+                AuthoringEmitError::Message(format!(
+                    "missing converted plain LTEX for source {source_ltex_object_id:06X} used in cell ({cell_x},{cell_y}) quadrant {quadrant}",
+                ))
+            })
+        };
+        let btd4_base = usize::from(quadrant) * 8;
+        let btd4_source_ltex_object_ids =
+            std::iter::once(quadrant_blend.base_source_ltex_object_id).chain(quadrant_blend.alpha_source_ltex_object_ids);
+        for (slot, source_ltex_object_id) in btd4_source_ltex_object_ids.enumerate() {
+            let texture = converted(source_ltex_object_id)?;
+            if slot < 8 {
+                btd4_layer_object_ids[btd4_base + slot] = Some(texture.ltex_object_id);
+                btd4_source_layer_object_ids[btd4_base + slot] = Some(source_ltex_object_id);
+            }
+        }
 
-        let mut next_alpha_slot = 0usize;
-        for (source_ltex_object_id, vtxt) in quadrant_blend
-            .alpha_source_ltex_object_ids
-            .iter()
-            .copied()
-            .zip(quadrant_blend.alpha_vtxt.iter())
-        {
-            let texture =
-                texture_for_source_ltex_object_id(source_ltex_object_id, textures_by_source_usage)
-                    .ok_or_else(|| {
-                        AuthoringEmitError::Message(format!(
-                            "missing converted plain LTEX for source {source_ltex_object_id:06X} used as ATXT in cell ({cell_x},{cell_y}) quadrant {quadrant}",
-                        ))
-                    })?;
-            let new_slot = next_alpha_slot;
-            if new_slot < 3 && !vtxt.is_empty() {
-                count_texture_layer_ground_cover(
-                    texture.converted.source_gcvr_form_key.is_some(),
-                    &mut ground_cover_layer_count,
-                    &mut no_ground_cover_layer_count,
-                );
-                fields.push(LandTextureField::Layer {
-                    signature: "ATXT",
-                    texture_object_id: texture.ltex_object_id,
-                    plugin_name: plugin_name.to_owned(),
-                    quadrant,
-                    layer: new_slot as i16,
-                });
+        let mut layer = -1i16;
+        for land_layer in &land_layers[usize::from(quadrant)] {
+            let vtxt = land_vtxt(&land_layer.weights);
+            if layer >= 0 && vtxt.is_empty() {
+                continue;
+            }
+            let texture = converted(land_layer.head)?;
+            count_texture_layer_ground_cover(
+                texture.converted.source_gcvr_form_key.is_some(),
+                &mut ground_cover_layer_count,
+                &mut no_ground_cover_layer_count,
+            );
+            fields.push(LandTextureField::Layer {
+                signature: if layer < 0 { "BTXT" } else { "ATXT" },
+                texture_object_id: texture.ltex_object_id,
+                plugin_name: plugin_name.to_owned(),
+                quadrant,
+                layer,
+            });
+            if layer >= 0 {
                 fields.push(LandTextureField::AlphaLayerData {
-                    raw_hex: bytes_hex(vtxt),
+                    raw_hex: bytes_hex(&vtxt),
                 });
-                layer_count = layer_count.saturating_add(1);
             }
-            if new_slot < 7 {
-                btd4_layer_object_ids[btd4_base + 1 + new_slot] = Some(texture.ltex_object_id);
-                btd4_source_layer_object_ids[btd4_base + 1 + new_slot] =
-                    Some(source_ltex_object_id);
-            }
-            next_alpha_slot += 1;
+            layer_count = layer_count.saturating_add(1);
+            layer += 1;
         }
     }
 
@@ -6652,7 +6644,7 @@ mod tests {
         }).collect::<Vec<_>>();
         let index = index_textures_by_source_usage(&textures);
         let mut dropped = 0;
-        let result = build_land_texture_fields(0,0,&blend,&index,"B21_Test.esp",&mut dropped,false).unwrap();
+        let result = build_land_texture_fields(0,0,&blend,&NativeLand::new(&blend,HashSet::new()).unwrap(),&index,"B21_Test.esp",&mut dropped,false).unwrap();
         assert_eq!(dropped,0);
         assert_eq!(result.btd4_layer_object_ids.len(),32);
         for quadrant in 0..4 {
@@ -6688,7 +6680,7 @@ mod tests {
         texture.converted.source_ltex_form_key = "000001:Starfield.esm".to_owned();
         texture.converted.source_gcvr_form_key = Some("000002:Starfield.esm".to_owned());
         let textures = [texture];
-        let result = build_land_texture_fields(0, 0, &blend, &index_textures_by_source_usage(&textures), "Starfield.esm", &mut 0, false).unwrap();
+        let result = build_land_texture_fields(0, 0, &blend, &NativeLand::new(&blend, HashSet::new()).unwrap(), &index_textures_by_source_usage(&textures), "Starfield.esm", &mut 0, false).unwrap();
         assert_eq!(result.btd4_layer_object_ids[0], Some(0x801));
         assert_eq!((result.ground_cover_layer_count, result.no_ground_cover_layer_count), (4, 0));
     }
@@ -6698,8 +6690,7 @@ mod tests {
         for q in 0..4 {
             let quad = blend.serialize_quadrant(cell_x,cell_y,q as u8).unwrap().unwrap();
             layers[q*8] = Some(quad.base_source_ltex_object_id);
-            for (slot, (&id, bytes)) in quad.alpha_source_ltex_object_ids.iter().zip(&quad.alpha_vtxt).enumerate() {
-                assert!(!bytes.is_empty());
+            for (slot, &id) in quad.alpha_source_ltex_object_ids.iter().enumerate() {
                 layers[q*8+slot+1] = Some(id);
             }
         }

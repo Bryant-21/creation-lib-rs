@@ -90283,7 +90283,17 @@
         },
         {
           "id": "DESC",
-          "kind": "raw"
+          "kind": "parsed",
+          "display_label": "Description",
+          "codec": "lstring",
+          "fields": [
+            {
+              "id": "description",
+              "kind": "lstring",
+              "display_label": "Description"
+            }
+          ],
+          "localized": true
         },
         {
           "id": "MOLM",
@@ -122473,7 +122483,17 @@
         },
         {
           "id": "DESC",
-          "kind": "raw"
+          "kind": "parsed",
+          "display_label": "Description",
+          "codec": "lstring",
+          "fields": [
+            {
+              "id": "description",
+              "kind": "lstring",
+              "display_label": "Description"
+            }
+          ],
+          "localized": true
         }
       ],
       "display_label": "Ammunition",
@@ -189264,7 +189284,17 @@
         },
         {
           "id": "DESC",
-          "kind": "raw"
+          "kind": "parsed",
+          "display_label": "Description",
+          "codec": "lstring",
+          "fields": [
+            {
+              "id": "description",
+              "kind": "lstring",
+              "display_label": "Description"
+            }
+          ],
+          "localized": true
         },
         {
           "id": "XFLG",
@@ -305794,7 +305824,17 @@
         },
         {
           "id": "DESC",
-          "kind": "raw"
+          "kind": "parsed",
+          "display_label": "Description",
+          "codec": "lstring",
+          "fields": [
+            {
+              "id": "description",
+              "kind": "lstring",
+              "display_label": "Description"
+            }
+          ],
+          "localized": true
         },
         {
           "id": "MOLM",
@@ -354104,7 +354144,17 @@
         },
         {
           "id": "DESC",
-          "kind": "raw"
+          "kind": "parsed",
+          "display_label": "Description",
+          "codec": "lstring",
+          "fields": [
+            {
+              "id": "description",
+              "kind": "lstring",
+              "display_label": "Description"
+            }
+          ],
+          "localized": true
         }
       ],
       "display_label": "Challenge",
@@ -365269,7 +365319,17 @@
         },
         {
           "id": "DESC",
-          "kind": "raw"
+          "kind": "parsed",
+          "display_label": "Description",
+          "codec": "lstring",
+          "fields": [
+            {
+              "id": "description",
+              "kind": "lstring",
+              "display_label": "Description"
+            }
+          ],
+          "localized": true
         }
       ],
       "display_label": "Class",
@@ -435351,7 +435411,17 @@
         },
         {
           "id": "DESC",
-          "kind": "raw"
+          "kind": "parsed",
+          "display_label": "Description",
+          "codec": "lstring",
+          "fields": [
+            {
+              "id": "description",
+              "kind": "lstring",
+              "display_label": "Description"
+            }
+          ],
+          "localized": true
         }
       ],
       "display_label": "Constructible Object",
@@ -1057695,7 +1057765,17 @@
         },
         {
           "id": "DESC",
-          "kind": "raw"
+          "kind": "parsed",
+          "display_label": "Description",
+          "codec": "lstring",
+          "fields": [
+            {
+              "id": "description",
+              "kind": "lstring",
+              "display_label": "Description"
+            }
+          ],
+          "localized": true
         }
       ],
       "display_label": "Load Screen",
@@ -1227302,7 +1227382,17 @@
         },
         {
           "id": "DESC",
-          "kind": "raw"
+          "kind": "parsed",
+          "display_label": "Description",
+          "codec": "lstring",
+          "fields": [
+            {
+              "id": "description",
+              "kind": "lstring",
+              "display_label": "Description"
+            }
+          ],
+          "localized": true
         }
       ],
       "display_label": "Message",
@@ -1367534,7 +1367624,17 @@
         },
         {
           "id": "DESC",
-          "kind": "raw"
+          "kind": "parsed",
+          "display_label": "Description",
+          "codec": "lstring",
+          "fields": [
+            {
+              "id": "description",
+              "kind": "lstring",
+              "display_label": "Description"
+            }
+          ],
+          "localized": true
         }
       ],
       "display_label": "Object Modification",
@@ -1608811,7 +1608911,17 @@
         },
         {
           "id": "DESC",
-          "kind": "raw"
+          "kind": "parsed",
+          "display_label": "Description",
+          "codec": "lstring",
+          "fields": [
+            {
+              "id": "description",
+              "kind": "lstring",
+              "display_label": "Description"
+            }
+          ],
+          "localized": true
         },
         {
           "id": "FMRI",
@@ -1681165,7 +1681275,17 @@
         },
         {
           "id": "DESC",
-          "kind": "raw"
+          "kind": "parsed",
+          "display_label": "Description",
+          "codec": "lstring",
+          "fields": [
+            {
+              "id": "description",
+              "kind": "lstring",
+              "display_label": "Description"
+            }
+          ],
+          "localized": true
         }
       ],
       "display_label": "Research Project",
@@ -2069190,7 +2069310,17 @@
         },
         {
           "id": "DESC",
-          "kind": "raw"
+          "kind": "parsed",
+          "display_label": "Description",
+          "codec": "lstring",
+          "fields": [
+            {
+              "id": "description",
+              "kind": "lstring",
+              "display_label": "Description"
+            }
+          ],
+          "localized": true
         }
       ],
       "display_label": "Weapon",

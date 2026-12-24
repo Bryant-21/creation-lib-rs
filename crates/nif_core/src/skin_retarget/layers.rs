@@ -6,7 +6,10 @@
 //! A shape can be two layers (a coat's skirt over its own trousers): a vertex is a layer over its own shape where that part
 //! is far along the mesh. Cloth folded flat onto itself is lifted where vertices of the coat's front come out through it.
 
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
+
+use rustc_hash::FxHashMap;
 
 use super::body_conform::{TriangleGrid, closest_on_triangle, node_key};
 use super::body_morph::barycentric;
@@ -63,15 +66,21 @@ struct Shell {
 }
 
 impl Shell {
-    fn sheet(&self, vertex: usize, reach: f64) -> HashMap<usize, f64> {
-        let mut reached: HashMap<usize, f64> = HashMap::from([(self.node[vertex], 0.0)]);
-        let mut frontier = vec![(self.node[vertex], 0.0)];
-        while let Some((node, at)) = frontier.pop() {
+    /// Nearest node first: in any other order a dense mesh (the Khajiit head) is walked hundreds of times over per vertex.
+    fn sheet(&self, vertex: usize, reach: f64) -> FxHashMap<usize, f64> {
+        let mut reached = FxHashMap::from_iter([(self.node[vertex], 0.0)]);
+        // The bits of distances, which are never negative, sort as the distances do.
+        let mut frontier = BinaryHeap::from([Reverse((0.0_f64.to_bits(), self.node[vertex]))]);
+        while let Some(Reverse((at, node))) = frontier.pop() {
+            let at = f64::from_bits(at);
+            if at > reached[&node] {
+                continue;
+            }
             for &(next, step) in &self.links[node] {
                 let to = at + step;
                 if to < reach && reached.get(&next).is_none_or(|&d| to < d) {
                     reached.insert(next, to);
-                    frontier.push((next, to));
+                    frontier.push(Reverse((to.to_bits(), next)));
                 }
             }
         }
@@ -458,6 +467,30 @@ mod tests {
                 f.insert("Bone Indices".to_string(), NifValue::Array(vec![NifValue::UInt(0)]));
             }
             assert!(pin_layers(&nif, &[glove]).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_sheet_holds_the_shortest_way_to_every_node_in_reach() {
+        const SIDE: usize = 9;
+        let mut nif = NifFile::new("fo4");
+        let points: Vec<[f32; 3]> = (0..SIDE * SIDE).map(|i| [(i % SIDE) as f32, (i / SIDE) as f32, (i * 7 % 5) as f32 * 0.3]).collect();
+        let quads = (0..SIDE * (SIDE - 1)).filter(|i| i % SIDE < SIDE - 1).map(|i| i as u64);
+        let tris: Vec<[u64; 3]> = quads.flat_map(|i| [[i, i + 1, i + SIDE as u64], [i + 1, i + 1 + SIDE as u64, i + SIDE as u64]]).collect();
+        let shape = shape_of(&mut nif, &points, &tris);
+        let shell = shell(&nif, shape.shape);
+        for vertex in 0..points.len() {
+            let mut shortest = vec![f64::INFINITY; shell.links.len()];
+            shortest[shell.node[vertex]] = 0.0;
+            for _ in 0..shell.links.len() {
+                for (node, links) in shell.links.iter().enumerate() {
+                    for &(next, step) in links {
+                        shortest[next] = shortest[next].min(shortest[node] + step);
+                    }
+                }
+            }
+            let expected: FxHashMap<usize, f64> = shortest.into_iter().enumerate().filter(|&(_, d)| d < SHEET_REACH).collect();
+            assert_eq!(shell.sheet(vertex, SHEET_REACH), expected);
         }
     }
 

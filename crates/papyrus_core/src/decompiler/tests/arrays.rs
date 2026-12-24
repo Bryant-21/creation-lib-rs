@@ -54,6 +54,11 @@ EndFunction
         assert!(text.contains(wanted), "{wanted} missing in\n{text}");
     }
     assert!(!text.contains("ARRAY_"), "{text}");
+
+    // The Starfield pair only sets the Fusion natives.
+    let options = DecompileOptions { fusion_fo76: Some(Default::default()), ..DecompileOptions::default() };
+    let (text, _) = rebuilt(source, &options);
+    assert!(text.contains("new Row[0]") && !text.contains("GetAllMatchingStructs"), "{text}");
 }
 
 #[test]

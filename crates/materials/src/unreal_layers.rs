@@ -1,3 +1,4 @@
+use crate::unreal::PBRM_VERSION;
 use directxtex_native::DDS_FLAGS;
 use serde_json::{Value, json};
 use std::{
@@ -275,6 +276,10 @@ pub fn reviewed(export: &Value) -> bool {
         .is_some_and(|resources| !resources.is_empty() && resources.iter().all(|r| r["resource_hash"] == HASH))
 }
 
+/// Only the base layer is kept, and the layers over it mostly darken it. With all its layers none of the nine brightest
+/// materials averages more than this, while one base alone is brighter than white.
+const BASE_LAYER_MAXIMUM_LUMINANCE: f64 = 0.62;
+
 /// Flattens an unreviewed layer stack to its base layer (index 0), the surface every other layer blends over.
 /// Dirt, edge-wear and overlay layers are dropped; the base layer's tint, desaturation and multiply are baked.
 pub fn normalize_dominant_layer(export: &Value) -> Result<Value> {
@@ -284,6 +289,9 @@ pub fn normalize_dominant_layer(export: &Value) -> Result<Value> {
     }
     if payload["blend_mode"] != "BLEND_Opaque" {
         return Err("Layered material blend mode needs another recipe".into());
+    }
+    if crate::unreal_windows::handles(payload) {
+        return crate::unreal_windows::normalize_export(export);
     }
     let resources = payload["compiled_parameters"].as_array().filter(|r| !r.is_empty()).ok_or("Missing effective compiled parameters")?;
     let mut common = None;
@@ -359,9 +367,9 @@ pub fn normalize_dominant_layer(export: &Value) -> Result<Value> {
         }
         scalars.insert(name.into(), json!(value));
     }
-    let tint = take("BaseTint").map(|v| crate::unreal_masked::vector(&v)).transpose()?.unwrap_or([1.; 4]);
+    let tint = take("BaseTint").map(|v| crate::unreal_masked::vector(&v)).transpose()?;
     let amount = scalar(take("BaseColor_TintAmount"), "BaseColor_TintAmount")?.unwrap_or(1.);
-    let multiply = scalar(take("BaseColorMultiply"), "BaseColorMultiply")?.unwrap_or(1.);
+    let multiply = scalar(take("BaseColorMultiply"), "BaseColorMultiply")?.unwrap_or(1.).max(0.);
     let desaturation = scalar(take("BaseColorDesaturationAmount"), "BaseColorDesaturationAmount")?.unwrap_or(0.);
     let metallic_value = scalar(take("Metallic_Value"), "Metallic_Value")?;
     let metallic_range = [scalar(take("MetalicMin"), "MetalicMin")?, scalar(take("MetalicMax"), "MetalicMax")?];
@@ -388,14 +396,14 @@ pub fn normalize_dominant_layer(export: &Value) -> Result<Value> {
     }
     dropped.remove(&0);
     let mut notes = vec![format!("Flattened to base layer 0; {} blended layer/mask slot(s) {:?} are dropped", dropped.len(), dropped),
-        "Base-layer tint is baked as BaseTint * BaseColor_TintAmount * BaseColorMultiply after UE Desaturation".to_string()];
+        "Base-layer BaseTint is baked as an overlay by BaseColor_TintAmount, then BaseColorMultiply, then UE Desaturation".to_string()];
     if detail.iter().any(Option::is_some) || layer["textures"]["Base Normal Map"].is_object() {
         notes.push("Base-layer detail normal map is dropped".into());
     }
-    let factor = |c: f32| (f64::from(c) * amount * multiply).max(0.);
     Ok(json!({"schema":"bethesda-unreal-nnrm-v2","source":export["source"],"textures":textures,"scalars":scalars,
         "metallic_range":metallic,"uv":uv,"two_sided":false,
-        "base_color_adjust":{"desaturation":desaturation,"multiply":[factor(tint[0]),factor(tint[1]),factor(tint[2])]},
+        "base_color_adjust":{"desaturation":desaturation,"multiply":[multiply, multiply, multiply],"maximum_luminance":BASE_LAYER_MAXIMUM_LUMINANCE,
+            "overlay_tint":tint.map(|[r, g, b, _]| [f64::from(r), f64::from(g), f64::from(b), amount])},
         "notes":notes,"proof":{"recipe":"oblivion-layer-dominant-v1","resource_hashes":resources.iter().map(|r| &r["resource_hash"]).collect::<Vec<_>>()}}))
 }
 
@@ -428,7 +436,7 @@ pub fn convert(normalized: &Value, input: &Path, output: &Path, prefix: &str) ->
             },
         )?);
     }
-    let mut document = json!({"schema":"FO4.PBRM.Material","schemaVersion":5,"shader":"Standard",
+    let mut document = json!({"schema":"FO4.PBRM.Material","schemaVersion":PBRM_VERSION,"shader":"Standard",
         "secondaryUvEnabled":true,"requirements":{"standard.unrealLayerStack":1},
         "settings":{"Transparency/Composition":{"mode":"Opaque","alpha":1.},"Shading/Core":{"twoSided":false}},"unrealLayers":normalized["unrealLayers"],"sourceProof":normalized["proof"]});
     document["unrealLayers"]["textures"] = Value::Array(
@@ -472,7 +480,7 @@ pub fn convert(normalized: &Value, input: &Path, output: &Path, prefix: &str) ->
     )?;
     let payload = serde_json::to_vec_pretty(&document)?;
     let mut envelope = b"PBRM".to_vec();
-    envelope.extend_from_slice(&5u32.to_le_bytes());
+    envelope.extend_from_slice(&PBRM_VERSION.to_le_bytes());
     envelope.extend_from_slice(&u32::try_from(payload.len())?.to_le_bytes());
     envelope.extend_from_slice(&payload);
     fs::write(output.join(format!("Materials/{prefix}.pbrm")), envelope)?;
@@ -635,7 +643,7 @@ mod tests {
         convert(&normalized, directory.path(), &output, "test/material").unwrap();
         let envelope = source_vfs::read(output.join("Materials/test/material.pbrm")).unwrap();
         assert_eq!(&envelope[..4], b"PBRM");
-        assert_eq!(u32::from_le_bytes(envelope[4..8].try_into().unwrap()), 5);
+        assert_eq!(u32::from_le_bytes(envelope[4..8].try_into().unwrap()), PBRM_VERSION);
         assert_eq!(
             u32::from_le_bytes(envelope[8..12].try_into().unwrap()) as usize,
             envelope.len() - 12
@@ -698,7 +706,8 @@ mod tests {
         assert!(!reviewed(&export));
         let v = crate::unreal::normalize_export(&export, "oblivion-auto-v1").unwrap();
         assert_eq!(v["schema"], "bethesda-unreal-nnrm-v2");
-        assert_eq!(v["base_color_adjust"]["multiply"], json!([0.5, 0.25, 1.0]));
+        assert_eq!(v["base_color_adjust"]["multiply"], json!([0.5, 0.5, 0.5]));
+        assert_eq!(v["base_color_adjust"]["overlay_tint"], json!([0.5, 0.25, 1.0, 2.0]));
         assert_eq!(v["base_color_adjust"]["desaturation"], 0.3);
         assert_eq!(v["metallic_range"], json!([0.0, 0.0]));
         assert_eq!(v["scalars"]["RoughnessMin"], -2.3);

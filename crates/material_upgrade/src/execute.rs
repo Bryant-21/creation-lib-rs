@@ -195,12 +195,12 @@ fn run_job(ctx: &Ctx<'_>, job: &TextureJob) -> Result<Vec<String>, String> {
             let diffuse = ctx.decode_diffuse(&layer.diffuse)?;
             let mut d = resize_rgba8(&diffuse.rgba, diffuse.width, diffuse.height, s, s);
             srgb_bytes_to_linear(&mut d);
-            ctx.write_rgba(&format!("{prefix}_source_d.dds"), s, s, &d, TERRAIN_FORMATS[0].1)?;
+            ctx.write_rgba(&format!("{prefix}_d.dds"), s, s, &d, TERRAIN_FORMATS[0].1)?;
 
             let normal = ctx.decode(&layer.normal)?;
             let n = resize_rgba8(&normal.rgba, normal.width, normal.height, s, s);
             // DirectXTex maps UNORM input to [-1, 1] when it encodes an SNORM target.
-            ctx.write_rgba(&format!("{prefix}_source_n.dds"), s, s, &n, TERRAIN_FORMATS[1].1)?;
+            ctx.write_rgba(&format!("{prefix}_n.dds"), s, s, &n, TERRAIN_FORMATS[1].1)?;
 
             let spec = match &layer.smoothspec {
                 Some(spec) => {
@@ -210,10 +210,10 @@ fn run_job(ctx: &Ctx<'_>, job: &TextureJob) -> Result<Vec<String>, String> {
                 None => None,
             };
             let l = terrain_layer_lighting(spec.as_deref(), *curve, *flat_value, (s * s) as usize);
-            ctx.write_rgba(&format!("{prefix}_source_l.dds"), s, s, &l, TERRAIN_FORMATS[2].1)?;
+            ctx.write_rgba(&format!("{prefix}_l.dds"), s, s, &l, TERRAIN_FORMATS[2].1)?;
 
             let r = terrain_native::raw_terrain::REFLECTANCE_SIZE;
-            ctx.write_rgba(&format!("{prefix}_source_r.dds"), r, r, &constant_reflectance(*f0, r, r), TERRAIN_FORMATS[3].1)?;
+            ctx.write_rgba(&format!("{prefix}_r.dds"), r, r, &constant_reflectance(*f0, r, r), TERRAIN_FORMATS[3].1)?;
         }
     }
     Ok(job.outputs())
@@ -566,7 +566,7 @@ mod tests {
         let opts = UpgradeOptions { sources: vec![], output: tmp.path().join("out"), ..Default::default() };
         let ctx = Ctx { sources: &sources, out: &opts.output };
         let job = TextureJob::TerrainLayer {
-            prefix: "textures/landscape/dirt".into(),
+            prefix: "textures/landscape/dirt_source".into(),
             layer: crate::terrain::TerrainLayerSource {
                 diffuse: "textures/landscape/dirt_d.dds".into(),
                 normal: "textures/landscape/dirt_n.dds".into(),

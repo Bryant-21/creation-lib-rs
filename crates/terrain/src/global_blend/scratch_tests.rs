@@ -7,7 +7,7 @@ fn compare_quadrant(
     y: i32,
     quadrant: u8,
     reverse: bool,
-) -> (f64, f64, usize, Vec<u32>) {
+) -> (f64, f64, Vec<u32>) {
     let legacy = || {
         let start = Instant::now();
         let result = blend.serialize_quadrant_legacy(x, y, quadrant);
@@ -25,7 +25,7 @@ fn compare_quadrant(
         let before = legacy();
         (before, current())
     };
-    let (bytes, source_ltex_object_ids) = match (before, after) {
+    let source_ltex_object_ids = match (before, after) {
         (Ok(Some(before)), Ok(Some(after))) => {
             assert_eq!(
                 before.base_source_ltex_object_id,
@@ -39,23 +39,19 @@ fn compare_quadrant(
                 before.dropped_source_ltex_object_ids,
                 after.dropped_source_ltex_object_ids
             );
-            assert_eq!(
-                before.alpha_vtxt, after.alpha_vtxt,
-                "cell {x},{y} quadrant {quadrant}"
-            );
             let mut ids = Vec::with_capacity(before.alpha_source_ltex_object_ids.len() + 1);
             ids.push(before.base_source_ltex_object_id);
             ids.extend_from_slice(&before.alpha_source_ltex_object_ids);
-            (before.alpha_vtxt.iter().map(Vec::len).sum(), ids)
+            ids
         }
-        (Ok(None), Ok(None)) => (0, Vec::new()),
+        (Ok(None), Ok(None)) => Vec::new(),
         (Err(before), Err(after)) => {
             assert_eq!(before, after);
-            (0, Vec::new())
+            Vec::new()
         }
         other => panic!("quadrant result differs: {other:?}"),
     };
-    (old_secs, new_secs, bytes, source_ltex_object_ids)
+    (old_secs, new_secs, source_ltex_object_ids)
 }
 
 #[test]
@@ -194,103 +190,12 @@ impl GlobalLandscapeBlend {
                 })
                 .then_with(|| left.cmp(right))
         });
-        let alpha_vtxt = encode_alpha_vtxt_legacy(
-            &quadrant_weights,
-            retained.base_source_ltex_object_id,
-            &alpha_source_ltex_object_ids,
-        )?;
-
         Ok(Some(QuadrantBlend {
             base_source_ltex_object_id: retained.base_source_ltex_object_id,
             alpha_source_ltex_object_ids,
-            alpha_vtxt,
             dropped_source_ltex_object_ids: retained.dropped_source_ltex_object_ids,
         }))
     }
-}
-
-fn encode_alpha_vtxt_legacy(
-    quadrant_weights: &[HashMap<u32, u8>],
-    base_source_ltex_object_id: u32,
-    alpha_source_ltex_object_ids: &[u32],
-) -> Result<Vec<Vec<u8>>, String> {
-    let mut per_slot = vec![Vec::new(); alpha_source_ltex_object_ids.len()];
-    let mut retained_source_ltex_object_ids =
-        Vec::with_capacity(alpha_source_ltex_object_ids.len() + 1);
-    retained_source_ltex_object_ids.push(base_source_ltex_object_id);
-    retained_source_ltex_object_ids.extend_from_slice(alpha_source_ltex_object_ids);
-
-    for row in 0..LAND_QUADRANT_VERTICES {
-        for column in 0..LAND_QUADRANT_VERTICES {
-            let position = row * LAND_QUADRANT_VERTICES + column;
-            let weights = &quadrant_weights[position];
-            let retained_weight_total = retained_source_ltex_object_ids
-                .iter()
-                .map(|id| u16::from(*weights.get(id).unwrap_or(&0)))
-                .sum::<u16>();
-            if retained_weight_total == 0 {
-                continue;
-            }
-
-            let mut values = retained_source_ltex_object_ids
-                .iter()
-                .enumerate()
-                .filter_map(|(retained_index, id)| {
-                    let byte = *weights.get(id).unwrap_or(&0);
-                    (byte > 0).then(|| {
-                        let numerator = u16::from(byte) * 255;
-                        let floor = (numerator / retained_weight_total) as u8;
-                        let remainder = numerator % retained_weight_total;
-                        (retained_index, *id, floor, remainder)
-                    })
-                })
-                .collect::<Vec<_>>();
-            if values.is_empty() {
-                continue;
-            }
-
-            let floor_sum: u16 = values
-                .iter()
-                .map(|(_, _, floor, _)| u16::from(*floor))
-                .sum();
-            let mut remaining = (255 - floor_sum.min(255)) as usize;
-            values.sort_by(|left, right| right.3.cmp(&left.3).then_with(|| left.1.cmp(&right.1)));
-            for (_retained_index, _id, byte, _remainder) in values.iter_mut() {
-                if remaining == 0 {
-                    break;
-                }
-                if *byte < u8::MAX {
-                    *byte += 1;
-                    remaining -= 1;
-                }
-            }
-            let mut normalized_weights = vec![0u8; retained_source_ltex_object_ids.len()];
-            for (retained_index, _id, byte, _frac) in values {
-                normalized_weights[retained_index] = byte;
-            }
-
-            let position = position as u16;
-            let mut prefix_weight = u16::from(normalized_weights[0]);
-            for (retained_index, &weight) in normalized_weights.iter().enumerate().skip(1) {
-                prefix_weight += u16::from(weight);
-                if weight == 0 {
-                    continue;
-                }
-                let slot = retained_index - 1;
-                let numerator = u32::from(weight) * 255;
-                let alpha_byte =
-                    ((numerator + u32::from(prefix_weight) / 2) / u32::from(prefix_weight)) as u8;
-                if alpha_byte == 0 {
-                    continue;
-                }
-                per_slot[slot].extend_from_slice(&position.to_le_bytes());
-                per_slot[slot].push(0);
-                per_slot[slot].push(0);
-                per_slot[slot].extend_from_slice(&(f32::from(alpha_byte) / 255.0).to_le_bytes());
-            }
-        }
-    }
-    Ok(per_slot)
 }
 
 fn retained_quadrant_textures_legacy(

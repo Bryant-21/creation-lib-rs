@@ -280,14 +280,24 @@ pub fn composite_quad_at(
             .map(|cell| cell.layers.iter().map(|layer| (layer, load(&layer.diffuse).unwrap_or_else(|| base.clone()))).collect())
             .unwrap_or_default();
         for (px, py, u, v) in region.pixels() {
+            // As the game draws LAND: opacities add up, and the quadrant's base fills what they leave.
+            let quadrant = u8::from(u >= 0.5) + 2 * u8::from(v >= 0.5);
             let mut texel = base.sample(u, v);
-            for (layer, texture) in &layers {
+            let mut blended = [0.0f32; 3];
+            let mut covered = 0.0f32;
+            for (layer, texture) in layers.iter().filter(|(layer, _)| layer.quadrant == quadrant) {
                 let Some(a) = layer_opacity(layer, u, v) else { continue };
                 let source = texture.sample(u, v);
-                for ch in 0..3 {
-                    texel[ch] = (f32::from(source[ch]) * a + f32::from(texel[ch]) * (1.0 - a)).round() as u8;
+                if layer.alpha.is_empty() {
+                    texel = source;
+                } else {
+                    blended.iter_mut().zip(source).for_each(|(sum, value)| *sum += f32::from(value) * a);
+                    covered += a;
                 }
                 texel[3] = 255;
+            }
+            for ch in 0..3 {
+                texel[ch] = ((blended[ch] + f32::from(texel[ch]) * (1.0 - covered).max(0.0)) / covered.max(1.0)).round() as u8;
             }
             put(&mut diffuse, d, px, py, texel);
         }
@@ -474,6 +484,34 @@ mod tests {
         assert_eq!(texel(&tile.diffuse_rgba, 256, 16, 240), [255, 0, 0, 255]);
         assert_eq!(texel(&tile.diffuse_rgba, 256, 48, 240), FALLBACK_DIFFUSE);
         assert_eq!(texel(&tile.diffuse_rgba, 256, 16, 208), FALLBACK_DIFFUSE);
+    }
+
+    #[test]
+    fn overlay_opacities_add_up_in_any_layer_order() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("textures/landscape")).unwrap();
+        for (name, colour) in [("red", [255, 0, 0, 255]), ("green", [0, 255, 0, 255]), ("blue", [0, 0, 255, 255])] {
+            write_rgba(&dir.path().join(format!("textures/landscape/{name}.dds")), 1, 1, &colour);
+        }
+        let mut settings = LodSettings::fo4_default();
+        settings.terrain.vertex_color_intensity = 0.0;
+        let texel_of = |green: f32, blue: f32, reverse: bool| {
+            let mut layers = vec![
+                layer("textures/landscape/red.dds", 0, Vec::new()),
+                layer("textures/landscape/green.dds", 0, vec![green; 289]),
+                layer("textures/landscape/blue.dds", 0, vec![blue; 289]),
+            ];
+            if reverse {
+                layers.reverse();
+            }
+            let world = WorldspaceInput::from_cells("W", vec![cell(0, 0, vec![0.0; 1089], Vec::new(), layers)]);
+            let tile = composite_quad(&world, &quad(4), &settings, &paths(dir.path())).unwrap();
+            texel(&tile.diffuse_rgba, 256, 16, 240)
+        };
+        for reverse in [false, true] {
+            assert_eq!(texel_of(0.25, 0.5, reverse), [64, 64, 128, 255]);
+            assert_eq!(texel_of(1.0, 1.0, reverse), [0, 128, 128, 255], "an overfull sum stays in range");
+        }
     }
 
     #[test]

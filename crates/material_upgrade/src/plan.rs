@@ -156,7 +156,7 @@ impl TextureJob {
                 vec![out.clone()]
             }
             TextureJob::TerrainLayer { prefix, .. } => {
-                ["d", "n", "l", "r"].iter().map(|m| format!("{prefix}_source_{m}.dds")).collect()
+                ["d", "n", "l", "r"].iter().map(|m| format!("{prefix}_{m}.dds")).collect()
             }
         }
     }
@@ -777,6 +777,17 @@ pub(crate) mod tests {
 
     pub(crate) fn gradient_spec(w: u32, h: u32) -> Vec<u8> {
         (0..w * h).flat_map(|i| [200u8, (i * 255 / (w * h)) as u8, 0, 255]).collect()
+    }
+
+    #[test]
+    fn a_ground_layer_is_written_where_its_sidecar_looks() {
+        let mut unit = Unit::for_terrain("ltex:a");
+        unit.diffuse = "textures/landscape/dirt_d.dds".into();
+        let mut units = [unit];
+        let jobs = assign_outputs(&mut units, &UpgradeOptions::default(), &AssetSources::open(&[]).unwrap());
+        let output = &units[0].output;
+        assert_eq!(jobs[0].outputs(), ["d", "n", "l", "r"].map(|m| format!("{output}_{m}.dds")));
+        assert_eq!(output, "textures/landscape/dirt_source");
     }
 
     /// Two materials sharing one `_s`, one with a different Smoothness scalar,

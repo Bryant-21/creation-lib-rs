@@ -13,6 +13,7 @@ use indexmap::IndexMap;
 use crate::model::{NifBlock, NifFile, NifValue};
 use crate::sf_mesh::{SfMeshData, read_sf_mesh, resolve_geometry_path};
 use havok_native::collision::direct_starfield::decode_starfield_collision_with_materials;
+use havok_native::collision::compound::{CompoundChild, CompoundChildKind};
 use havok_native::collision::multi_body::{BodyMeta, BodyMotionType};
 use havok_native::collision::{BuildOptions, MultiBodyShape, build_fo4_multi_body_collision};
 
@@ -492,6 +493,7 @@ pub fn convert_starfield_nif(
             &src_nif,
             &mut dest_nif,
             dest_root_id,
+            root_id,
             &fallback_vertices,
             &fallback_triangles,
             &mut report,
@@ -693,6 +695,64 @@ mod root_tests {
         let blob = crate::cloth::byte_array_to_bytes(nif.blocks[physics[0]].get_field("Binary Data").unwrap()).unwrap();
         let summary: serde_json::Value = serde_json::from_str(&havok_native::api::havok_collision_summary(&blob).unwrap()).unwrap();
         assert_eq!(summary["bodies"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_body_sits_where_its_node_does() {
+        let vec3 = |[x, y, z]: [f64; 3]| NifValue::Struct([("x", x), ("y", y), ("z", z)].map(|(k, v)| (k.to_owned(), NifValue::Float(v))).into_iter().collect());
+        let mut nif = NifFile::new("starfield");
+        let mut parent = 0;
+        for translation in [[0.0, 4.5, 1.5], [1.0, 0.0, 0.0]] {
+            let node = nif.add_block("NiNode", None);
+            nif.blocks.get_mut(node).unwrap().set_field("Translation", vec3(translation));
+            attach_child(&mut nif, parent, node);
+            parent = node;
+        }
+        nif.blocks.get_mut(0).unwrap().set_field("Translation", vec3([9.0, 9.0, 9.0]));
+        let collision = nif.add_block("bhkNPCollisionObject", None);
+        let block = nif.blocks.get_mut(collision).unwrap();
+        block.set_field("Target", NifValue::Ref(parent as i32));
+        block.set_field("Data", NifValue::Ref(7));
+        block.set_field("Body ID", NifValue::UInt(1));
+        let mut place = body_places(&nif, 0).remove(&(7, 1)).unwrap();
+        assert_eq!(place.translation, [1.0, 4.5, 1.5], "both nodes, without the root's own offset");
+
+        place.rotation = [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+        let mut mesh = MultiBodyShape::CompressedMesh { vertices: vec![[2.0, 0.0, 0.0]], triangles: vec![] };
+        place_shape(&mut mesh, &place);
+        let MultiBodyShape::CompressedMesh { vertices, .. } = mesh else { panic!() };
+        assert_eq!(vertices, [[1.0, 6.5, 1.5]], "the mesh moves, since precombined collision ignores a body's position");
+        let mut child = CompoundChild::identity_transform();
+        child[0][3] = 2.0;
+        let kind = CompoundChildKind::Polytope { vertices: vec![] };
+        let mut compound = MultiBodyShape::Compound { children: vec![CompoundChild { transform: child, kind }] };
+        place_shape(&mut compound, &place);
+        let MultiBodyShape::Compound { children } = compound else { panic!() };
+        assert_eq!([0, 1, 2].map(|r| children[0].transform[r][3]), vertices[0], "a compound's children land where a mesh does");
+    }
+
+    #[test]
+    fn a_body_nothing_touches_is_not_written_as_a_wall() {
+        assert_eq!(fo4_layer(Some(49), FO4_STATIC_LAYER), None, "the navmesh cut in a doorway");
+        assert_eq!(fo4_layer(Some(12), FO4_STATIC_LAYER), Some(12), "a trigger stays one");
+        assert_eq!(fo4_layer(Some(2), FO4_ANIMSTATIC_LAYER), Some(FO4_ANIMSTATIC_LAYER));
+        assert_eq!(fo4_layer(None, FO4_STATIC_LAYER), Some(FO4_STATIC_LAYER));
+    }
+
+    #[test]
+    fn a_compound_of_hulls_and_meshes_attaches() {
+        let child = |kind| CompoundChild { transform: CompoundChild::identity_transform(), kind };
+        let hull = child(CompoundChildKind::Polytope {
+            vertices: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        });
+        let mesh = child(CompoundChildKind::CompressedMesh {
+            vertices: vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [2.0, 2.0, 0.0]],
+            triangles: vec![[0, 1, 2], [1, 3, 2]],
+        });
+        let mut nif = NifFile::new("fo4");
+        attach_collision(&mut nif, 0, vec![MultiBodyShape::Compound { children: vec![hull, mesh] }], &[BodyMeta::default()], None, 0)
+            .unwrap();
+        assert_eq!(nif.find_blocks("bhkPhysicsSystem").len(), 1);
     }
 
     /// FO4's `TESObjectREFR::InitHavok` gives a placed reference's cloth no skeleton root. FusionFramework hands it the ref's
@@ -1608,10 +1668,45 @@ fn attach_child(nif: &mut NifFile, parent_id: usize, child_id: usize) {
     }
 }
 
+fn parents(nif: &NifFile) -> HashMap<usize, usize> {
+    let mut parent_of = HashMap::new();
+    for (id, block) in nif.blocks.iter().enumerate() {
+        if let Some(NifValue::Array(children)) = block.get_field("Children") {
+            for child in children {
+                if let NifValue::Ref(child) = child {
+                    parent_of.insert(*child as usize, id);
+                }
+            }
+        }
+    }
+    parent_of
+}
+
+/// (`bhkPhysicsSystem` block, body) -> its node's transform relative to the root: a Starfield body is placed by the node
+/// its collision object hangs on, and a flattened model has only the root left.
+fn body_places(nif: &NifFile, root_id: usize) -> HashMap<(usize, usize), Xform> {
+    let parent_of = parents(nif);
+    let mut places = HashMap::new();
+    for block in nif.blocks.iter().filter(|b| b.type_name == "bhkNPCollisionObject") {
+        let (Some(NifValue::Ref(target)), Some(NifValue::Ref(data))) = (block.get_field("Target"), block.get_field("Data")) else {
+            continue;
+        };
+        let body = block.get_field("Body ID").map_or(0, NifValue::as_i64) as usize;
+        let (mut node, mut place) = (*target as usize, identity_xform());
+        while let Some(parent) = parent_of.get(&node).filter(|_| node != root_id) {
+            place = combine(&read_local_transform(&nif.blocks[node]), &place);
+            node = *parent;
+        }
+        places.insert((*data as usize, body), place);
+    }
+    places
+}
+
 fn install_collision(
     src_nif: &NifFile,
     dest_nif: &mut NifFile,
     parent_id: usize,
+    src_root_id: usize,
     fallback_vertices: &[[f32; 3]],
     fallback_triangles: &[[u32; 3]],
     report: &mut SfConvertReport,
@@ -1622,8 +1717,9 @@ fn install_collision(
     let mut decoded_metas = Vec::new();
     let mut decoded_materials = Vec::new();
     let mut any_failure = false;
+    let places = body_places(src_nif, src_root_id);
 
-    for block in &src_nif.blocks {
+    for (system, block) in src_nif.blocks.iter().enumerate() {
         if block.type_name != "bhkPhysicsSystem" {
             continue;
         }
@@ -1634,10 +1730,14 @@ fn install_collision(
             continue;
         };
         match decode_starfield_collision_with_materials(&bytes) {
-            Ok((mut shapes, mut materials)) => {
+            Ok((shapes, materials)) => {
                 let context = crate::fo76_collision::SourceCollisionContext::new(&bytes);
-                for (index, shape) in shapes.iter_mut().enumerate() {
+                for (index, (mut shape, material)) in shapes.into_iter().zip(materials).enumerate() {
                     let mut meta = BodyMeta::default();
+                    if !weapon {
+                        let Some(layer) = fo4_layer(context.body_metadata(index).layer, FO4_STATIC_LAYER) else { continue };
+                        meta.layer = layer;
+                    }
                     if weapon {
                         let source = context.body_metadata(index);
                         meta.layer = 5;
@@ -1652,7 +1752,7 @@ fn install_collision(
                         meta.position = source.position.unwrap_or(meta.position);
                         meta.orientation = source.orientation.unwrap_or(meta.orientation);
                         if meta.dynamic == Some(true) {
-                            make_dynamic_shape_convex(shape);
+                            make_dynamic_shape_convex(&mut shape);
                         }
                     } else if self_rigged && context.body_metadata(index).motion_type == Some(2) {
                         // A dynamic body on a prop rigged to its own nodes is a vehicle chassis: parked keyframed with its real mass distribution
@@ -1665,11 +1765,13 @@ fn install_collision(
                         meta.mass_distribution = context.mass_distribution(index);
                         meta.position = source.position.unwrap_or(meta.position);
                         meta.orientation = source.orientation.unwrap_or(meta.orientation);
+                    } else if let Some(place) = places.get(&(system, index)) {
+                        place_shape(&mut shape, place);
                     }
                     decoded_metas.push(meta);
+                    decoded_shapes.push(shape);
+                    decoded_materials.push(material);
                 }
-                decoded_shapes.append(&mut shapes);
-                decoded_materials.append(&mut materials);
             }
             // Not a collision payload (e.g. cloth data sharing the NIF's TAG0 slot). Absence is normal, so skip silently.
             Err(error) if error.contains("hknpPhysicsSystemData") => {}
@@ -1729,16 +1831,7 @@ fn install_node_collisions(
     moving: &HashSet<usize>,
     report: &mut SfConvertReport,
 ) -> usize {
-    let mut parent_of = HashMap::new();
-    for (id, block) in src_nif.blocks.iter().enumerate() {
-        if let Some(NifValue::Array(children)) = block.get_field("Children") {
-            for child in children {
-                if let NifValue::Ref(child) = child {
-                    parent_of.insert(*child as usize, id);
-                }
-            }
-        }
-    }
+    let parent_of = parents(src_nif);
     let moves = |mut node: usize| loop {
         if moving.contains(&node) {
             return true;
@@ -1789,12 +1882,23 @@ fn install_node_collisions(
         }
         let keyframed = moves(*target as usize);
         let context = crate::fo76_collision::SourceCollisionContext::new(&bytes);
+        let solid = if keyframed { FO4_ANIMSTATIC_LAYER } else { FO4_STATIC_LAYER };
+        let layers: Vec<Option<u8>> = bodies.iter().map(|&index| fo4_layer(context.body_metadata(index).layer, solid)).collect();
+        let mut kept = layers.iter().map(Option::is_some);
+        shapes.retain(|_| kept.next().unwrap());
+        let mut kept = layers.iter().map(Option::is_some);
+        materials.retain(|_| kept.next().unwrap());
+        if shapes.is_empty() {
+            continue;
+        }
         let metas: Vec<BodyMeta> = bodies
             .into_iter()
-            .map(|index| {
+            .zip(layers)
+            .filter_map(|(index, layer)| Some((index, layer?)))
+            .map(|(index, layer)| {
                 let source = context.body_metadata(index);
                 BodyMeta {
-                    layer: if keyframed { FO4_ANIMSTATIC_LAYER } else { FO4_STATIC_LAYER },
+                    layer,
                     motion_type: if keyframed {
                         BodyMotionType::Keyframed
                     } else {
@@ -1814,6 +1918,16 @@ fn install_node_collisions(
         }
     }
     written
+}
+
+/// Starfield numbers its layers as Fallout 4 does up to 56. `None` for a body nothing touches (noncollidable, navmesh cuts, and
+/// Starfield's own volume, particle, sound and camera layers): written as solid, the box in a doorway shuts it for good.
+fn fo4_layer(source: Option<u8>, solid: u8) -> Option<u8> {
+    match source {
+        Some(15 | 37 | 49 | 57..=59 | 61) => None,
+        Some(layer) if crate::fo76_collision::is_non_physical_volume_layer(layer) => Some(layer),
+        _ => Some(solid),
+    }
 }
 
 fn make_dynamic_shape_convex(shape: &mut MultiBodyShape) {
@@ -1850,6 +1964,58 @@ fn build_fallback_shape(vertices: &[[f32; 3]], triangles: &[[u32; 3]]) -> Option
     })
 }
 
+/// Moves the shape itself, not its body: precombined collision places every body at its node and ignores the body's own
+/// position.
+fn place_shape(shape: &mut MultiBodyShape, place: &Xform) {
+    let identity = identity_xform();
+    if place.translation == identity.translation && place.rotation == identity.rotation && place.scale == identity.scale {
+        return;
+    }
+    // `rotate_only` multiplies a row vector, so the column-vector matrix is the transpose.
+    let matrix: [[f32; 4]; 4] = std::array::from_fn(|r| {
+        std::array::from_fn(|c| match (r, c) {
+            (3, 3) => 1.0,
+            (3, _) => 0.0,
+            (_, 3) => place.translation[r],
+            _ => place.rotation[c][r] * place.scale,
+        })
+    });
+    match shape {
+        MultiBodyShape::CompressedMesh { vertices, .. } => vertices.iter_mut().for_each(|v| *v = apply_xform(place, *v)),
+        MultiBodyShape::Sphere { radius, position } => {
+            *radius *= place.scale;
+            *position = apply_xform(place, *position);
+        }
+        MultiBodyShape::Compound { children } => {
+            for child in children {
+                let local = child.transform;
+                child.transform =
+                    std::array::from_fn(|r| std::array::from_fn(|c| (0..4).map(|k| matrix[r][k] * local[k][c]).sum()));
+            }
+        }
+        MultiBodyShape::SourcePolytope { shape: hull } => {
+            let kind = CompoundChildKind::SourcePolytope { shape: hull.clone() };
+            *shape = MultiBodyShape::Compound { children: vec![CompoundChild { transform: matrix, kind }] };
+        }
+        _ => {}
+    }
+}
+
+/// The plain compound builder takes children of one kind; Starfield's machines mix hulls with meshes.
+fn mixed_compound(shape: MultiBodyShape) -> MultiBodyShape {
+    let MultiBodyShape::Compound { children } = shape else { return shape };
+    let is_mesh = |child: &CompoundChild| matches!(child.kind, CompoundChildKind::CompressedMesh { .. });
+    if children.iter().all(is_mesh) || !children.iter().any(is_mesh) {
+        return MultiBodyShape::Compound { children };
+    }
+    let single = |kind| match kind {
+        CompoundChildKind::Polytope { vertices } => MultiBodyShape::Polytope { vertices },
+        CompoundChildKind::SourcePolytope { shape } => MultiBodyShape::SourcePolytope { shape },
+        CompoundChildKind::CompressedMesh { vertices, triangles } => MultiBodyShape::CompressedMesh { vertices, triangles },
+    };
+    MultiBodyShape::MixedCompound { children: children.into_iter().map(|child| (child.transform, single(child.kind))).collect() }
+}
+
 fn attach_collision(
     nif: &mut NifFile,
     parent_id: usize,
@@ -1871,7 +2037,7 @@ fn attach_collision(
     let materials: Option<Vec<Option<u32>>> =
         materials.map(|materials| order.iter().map(|&index| materials.get(index).copied().flatten()).collect());
     let mut slots: Vec<Option<MultiBodyShape>> = shapes.into_iter().map(Some).collect();
-    let shapes: Vec<MultiBodyShape> = order.iter().map(|&index| slots[index].take().unwrap()).collect();
+    let shapes: Vec<MultiBodyShape> = order.iter().map(|&index| mixed_compound(slots[index].take().unwrap())).collect();
     let options = BuildOptions {
         friction: 0.5,
         restitution: 0.4,

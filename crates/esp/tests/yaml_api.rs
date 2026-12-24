@@ -6,7 +6,9 @@ use esp_authoring_core::export::{
     ExportOptions, TextFormat, export_plugin_text, export_plugin_to_dir, export_record,
 };
 use esp_authoring_core::import::{ImportOptions, import_dir_to_plugin, import_plugin_text};
-use esp_authoring_core::plugin_runtime::{plugin_handle_load_no_py, plugin_handle_save_no_py};
+use esp_authoring_core::plugin_runtime::{
+    compiled_schema_for_game_str, plugin_handle_load_no_py, plugin_handle_save_no_py,
+};
 
 fn files_under(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -90,6 +92,146 @@ fn export_record_matches_dir_file() {
     let expected =
         fs::read_to_string(dir.join("yaml/records/MISC/Misc1 - 000810_F2Fixture.esp.yaml")).unwrap();
     assert_eq!(text, expected);
+}
+
+/// X+, X-, Y+, Y-, Z+, Z- as red, green, blue and an unused byte. Z- is black, because YAML leaves zeros out.
+const SIX_COLOURS: [u8; 24] =
+    [1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0, 13, 14, 15, 0, 0, 0, 0, 0];
+
+fn chunk(signature: &[u8; 4], header: &[u32], size: usize, body: &[u8]) -> Vec<u8> {
+    let mut out = signature.to_vec();
+    out.extend_from_slice(&(size as u32).to_le_bytes());
+    header.iter().for_each(|word| out.extend_from_slice(&word.to_le_bytes()));
+    out.extend_from_slice(body);
+    out
+}
+
+fn record(signature: &[u8; 4], form_id: u32, body: &[u8]) -> Vec<u8> {
+    chunk(signature, &[0, form_id, 0, 131], body.len(), body)
+}
+
+fn group(label: u32, kind: u32, body: &[u8]) -> Vec<u8> {
+    chunk(b"GRUP", &[label, kind, 0, 0], body.len() + 24, body)
+}
+
+fn subrecord(signature: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut out = signature.to_vec();
+    out.extend_from_slice(&(data.len() as u16).to_le_bytes());
+    out.extend_from_slice(data);
+    out
+}
+
+/// The subrecord at its full size, all zero but for the six colours.
+fn light_data(record: &str, signature: &str, colours: &[u8; 24]) -> Vec<u8> {
+    let schema = compiled_schema_for_game_str("fo4").unwrap();
+    let spec = schema.record_def(record).unwrap().subrecords.iter().find(|sub| sub.id == signature).unwrap();
+    let tokens = spec.codec.as_deref().unwrap().strip_prefix("struct:").unwrap();
+    let mut data = vec![0u8; tokens.split(',').map(|token| if token == "B" { 1 } else { 4 }).sum()];
+    let offset = if signature == "DALC" { 0 } else { 40 };
+    data[offset..offset + 24].copy_from_slice(colours);
+    subrecord(signature.as_bytes().try_into().unwrap(), &data)
+}
+
+fn plugin_with_light_data(path: &Path) {
+    let mut header = 1.0f32.to_le_bytes().to_vec();
+    header.extend_from_slice(&3u32.to_le_bytes());
+    header.extend_from_slice(&0x900u32.to_le_bytes());
+    let cell = [subrecord(b"DATA", &1u16.to_le_bytes()), light_data("CELL", "XCLL", &SIX_COLOURS)].concat();
+    let template = [light_data("LGTM", "DATA", &SIX_COLOURS), light_data("LGTM", "DALC", &SIX_COLOURS)].concat();
+    let top = |signature: &[u8; 4], body: &[u8]| group(u32::from_le_bytes(*signature), 0, body);
+    let plugin = [
+        chunk(b"TES4", &[0, 0, 0, 131], 18, &subrecord(b"HEDR", &header)),
+        top(b"LGTM", &record(b"LGTM", 0x801, &template)),
+        top(b"WTHR", &record(b"WTHR", 0x802, &light_data("WTHR", "DALC", &SIX_COLOURS))),
+        top(b"CELL", &group(8, 2, &group(4, 3, &record(b"CELL", 0x800, &cell)))),
+    ];
+    fs::write(path, plugin.concat()).unwrap();
+}
+
+fn export_light_yaml(root: &Path) -> PathBuf {
+    let plugin = root.join("Light.esp");
+    plugin_with_light_data(&plugin);
+    let yaml = root.join("yaml");
+    let options = ExportOptions { game: Some("fo4".into()), jobs: Some(1), ..Default::default() };
+    export_plugin_to_dir(&plugin, &yaml, &options).unwrap();
+    yaml
+}
+
+fn assert_builds_colours(yaml: &Path, colours: &[u8; 24]) {
+    let rebuilt = yaml.with_file_name("Rebuilt.esp");
+    let options = ImportOptions { game: Some("fo4".into()), jobs: Some(1), ..Default::default() };
+    import_dir_to_plugin(yaml, &rebuilt, &options).unwrap();
+    let built = fs::read(&rebuilt).unwrap();
+    for (record, signature) in [("CELL", "XCLL"), ("LGTM", "DATA"), ("LGTM", "DALC"), ("WTHR", "DALC")] {
+        let expected = light_data(record, signature, colours);
+        assert!(built.windows(expected.len()).any(|window| window == expected), "{record}.{signature} has other colours");
+    }
+}
+
+#[test]
+fn six_directional_ambient_colours_survive_the_authoring_dir() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert_builds_colours(&export_light_yaml(tmp.path()), &SIX_COLOURS);
+}
+
+/// YAML written before the signs had names of their own: one value per axis, the minus side's.
+#[test]
+fn old_directional_ambient_names_set_both_sides() {
+    let tmp = tempfile::tempdir().unwrap();
+    let yaml = export_light_yaml(tmp.path());
+    for file in files_under(&yaml) {
+        let path = yaml.join(file);
+        let text = fs::read_to_string(&path).unwrap();
+        let old: Vec<String> =
+            text.lines().filter(|line| !line.contains("Plus")).map(|line| line.replace("Minus", "")).collect();
+        fs::write(&path, old.join("\n")).unwrap();
+    }
+    let both = [4, 5, 6, 0, 4, 5, 6, 0, 10, 11, 12, 0, 10, 11, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    assert_builds_colours(&yaml, &both);
+}
+
+/// The subrecord at its full size, all zero but for `values` (field id, little-endian bits).
+fn struct_data(game: &str, record: &str, signature: &str, values: [(&str, u32); 2]) -> Vec<u8> {
+    let schema = compiled_schema_for_game_str(game).unwrap();
+    let spec = schema.record_def(record).unwrap().subrecords.iter().find(|sub| sub.id == signature).unwrap();
+    let tokens = spec.codec.as_deref().unwrap().strip_prefix("struct:").unwrap().split(',');
+    let mut data = Vec::new();
+    for (token, field) in tokens.zip(&spec.fields) {
+        let bits = values.iter().find(|(id, _)| *id == field.id).map_or(0, |(_, bits)| *bits);
+        let size = match token { "B" => 1, "H" => 2, _ => 4 };
+        data.extend_from_slice(&bits.to_le_bytes()[..size]);
+    }
+    subrecord(signature.as_bytes().try_into().unwrap(), &data)
+}
+
+/// xEdit gives both fields of each pair one name, so they once shared a YAML key and a value.
+#[test]
+fn fields_xedit_names_alike_keep_their_own_values() {
+    let (walk, run) = (1.5f32.to_bits(), 2.5f32.to_bits());
+    for (game, form_version, record_type, signature, values) in [
+        ("fo4", 131, "MGEF", "DATA", [("actor_value", 0x801), ("actor_value_1", 0x802)]),
+        ("fo76", 208, "MGEF", "DATA", [("actor_value", 0x801), ("actor_value_1", 0x802)]),
+        ("skyrimse", 44, "RACE", "SPED", [("rotate_walk", walk), ("rotate_walk_1", run)]),
+    ] {
+        let data = struct_data(game, record_type, signature, values);
+        let mut header = 1.0f32.to_le_bytes().to_vec();
+        header.extend_from_slice(&1u32.to_le_bytes());
+        header.extend_from_slice(&0x900u32.to_le_bytes());
+        let four_cc: &[u8; 4] = record_type.as_bytes().try_into().unwrap();
+        let plugin = [
+            chunk(b"TES4", &[0, 0, 0, 131], 18, &subrecord(b"HEDR", &header)),
+            group(u32::from_le_bytes(*four_cc), 0, &chunk(four_cc, &[0, 0x800, 0, form_version], data.len(), &data)),
+        ];
+        let tmp = tempfile::tempdir().unwrap();
+        let (source, yaml, rebuilt) = (tmp.path().join("Twin.esp"), tmp.path().join("yaml"), tmp.path().join("Rebuilt.esp"));
+        fs::write(&source, plugin.concat()).unwrap();
+        let options = ExportOptions { game: Some(game.into()), jobs: Some(1), ..Default::default() };
+        export_plugin_to_dir(&source, &yaml, &options).unwrap();
+        let options = ImportOptions { game: Some(game.into()), jobs: Some(1), ..Default::default() };
+        import_dir_to_plugin(&yaml, &rebuilt, &options).unwrap();
+        let built = fs::read(&rebuilt).unwrap();
+        assert!(built.windows(data.len()).any(|window| window == data), "{game} {record_type}.{signature} has other values");
+    }
 }
 
 const DEFAULT_MASTERS: [&str; 6] = [

@@ -234,7 +234,7 @@ pub fn emit_function(node: &FunctionDef, indent: usize) -> String {
         })
         .collect::<Vec<_>>()
         .join(", ");
-    let ret = if !node.return_type.is_empty() && node.return_type != "None" {
+    let ret = if !node.return_type.is_empty() && !node.return_type.eq_ignore_ascii_case("none") {
         format!("{} ", node.return_type)
     } else {
         String::new()

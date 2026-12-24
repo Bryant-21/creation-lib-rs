@@ -199,6 +199,50 @@ pub fn authoring_key_name(label: Option<&str>, id: &str) -> String {
     if key.is_empty() { id.to_string() } else { key }
 }
 
+/// "X+ Red" -> "X Plus Red", "Lifetime +/-" -> "Lifetime Plus Minus". A " - " between words is a separator, not a sign.
+fn spell_signs(label: &str) -> String {
+    let spelled: Vec<String> = label
+        .split(' ')
+        .map(|word| match (word.strip_suffix('+'), word.strip_suffix('-')) {
+            _ if word == "+/-" => "Plus Minus".to_string(),
+            _ if word == "+" => "Plus".to_string(),
+            (Some(axis), _) if !axis.is_empty() => format!("{axis} Plus"),
+            (_, Some(axis)) if !axis.is_empty() => format!("{axis} Minus"),
+            _ => word.to_string(),
+        })
+        .collect();
+    spelled.join(" ")
+}
+
+/// The camel-cased key drops "+" and "-", so siblings that differ only by sign would share one key and one value.
+/// Only those get the sign spelled out; every other key stays as it is in existing YAML.
+fn assign_signed_keys(fields: &mut [SchemaFieldJson]) {
+    for field in fields.iter_mut() {
+        assign_signed_keys(&mut field.fields);
+        field.union_variants.iter_mut().for_each(|variant| assign_signed_keys(&mut variant.fields));
+    }
+    if !fields.iter().any(|field| field.display_label.as_deref().is_some_and(|label| label.contains('+'))) {
+        return;
+    }
+    let keys: Vec<[String; 2]> = fields
+        .iter()
+        .map(|field| {
+            let label = field.display_label.as_deref();
+            let spelled = label.map(spell_signs);
+            [authoring_key_name(label, &field.id), authoring_key_name(spelled.as_deref(), &field.id)]
+        })
+        .collect();
+    for (index, [plain, signed]) in keys.iter().enumerate() {
+        let mut siblings = keys.iter().enumerate().filter(|(other, [key, _])| *other != index && key == plain).peekable();
+        if plain == signed || siblings.peek().is_none() {
+            continue;
+        }
+        let plain_is_taken = siblings.any(|(_, [key, signed])| key == signed);
+        fields[index].signed_key = Some(signed.clone());
+        fields[index].unsigned_key = (!plain_is_taken).then(|| plain.clone());
+    }
+}
+
 #[derive(Clone, Deserialize)]
 pub struct SchemaConditionJson {
     pub field: String,
@@ -258,9 +302,20 @@ pub struct SchemaFieldJson {
     pub default_value: Option<serde_json::Value>,
     #[serde(default)]
     pub presence_conditions: Vec<SchemaConditionJson>,
+    /// YAML key with the sign spelled out, for a field whose plain key a sibling shares.
+    #[serde(skip)]
+    pub signed_key: Option<String>,
+    /// The key both signs shared in older YAML. It holds one value, which is read into both, as it always was.
+    #[serde(skip)]
+    pub unsigned_key: Option<String>,
 }
 
 impl SchemaFieldJson {
+    pub fn authoring_key(&self) -> String {
+        self.signed_key
+            .clone()
+            .unwrap_or_else(|| authoring_key_name(self.display_label.as_deref(), &self.id))
+    }
     pub fn formlink_targets(&self) -> &[String] {
         &self.formlink_targets
     }
@@ -959,8 +1014,12 @@ pub fn compiled_schema_for_game_str(game: &str) -> Result<Arc<CompiledSchema>, S
     }
     let raw = crate::schema_registry::schema_json_for_game(normalized.as_str())
         .ok_or_else(|| format!("unsupported game for native authoring schema: {normalized}"))?;
-    let parsed: SchemaDocumentJson = serde_json::from_str(raw)
+    let mut parsed: SchemaDocumentJson = serde_json::from_str(raw)
         .map_err(|err| format!("failed to parse schema json for {normalized}: {err}"))?;
+    for subrecord in parsed.records.iter_mut().flat_map(|record| &mut record.subrecords) {
+        assign_signed_keys(&mut subrecord.fields);
+        subrecord.union_variants.iter_mut().for_each(|variant| assign_signed_keys(&mut variant.fields));
+    }
     let compiled = Arc::new(CompiledSchema {
         records: parsed
             .records
@@ -1256,5 +1315,32 @@ mod metadata_tests {
             efsh.iter().any(|(p, _)| p.starts_with("DNAM.")),
             "EFSH.DNAM union variant flag fields must be enumerated"
         );
+    }
+
+    #[test]
+    fn siblings_with_different_labels_have_different_authoring_keys() {
+        fn check(path: &str, fields: &[SchemaFieldJson], shared: &mut Vec<String>) {
+            let mut labels: HashMap<String, &Option<String>> = HashMap::new();
+            for field in fields {
+                let key = field.authoring_key();
+                if labels.get(&key).is_some_and(|label| **label != field.display_label) {
+                    shared.push(format!("{path}: {key}"));
+                }
+                labels.insert(key, &field.display_label);
+                check(path, &field.fields, shared);
+                field.union_variants.iter().for_each(|variant| check(path, &variant.fields, shared));
+            }
+        }
+        let mut shared = Vec::new();
+        for game in crate::schema_registry::supported_games() {
+            for record in compiled_schema_for_game_str(game).unwrap().records.values() {
+                for sub in &record.subrecords {
+                    let path = format!("{game} {}.{}", record.id, sub.id);
+                    check(&path, &sub.fields, &mut shared);
+                    sub.union_variants.iter().for_each(|variant| check(&path, &variant.fields, &mut shared));
+                }
+            }
+        }
+        assert!(shared.is_empty(), "{shared:#?}");
     }
 }

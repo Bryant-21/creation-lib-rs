@@ -708,6 +708,16 @@ impl NifFile {
             .filter_map(|root| id_map.get(root).copied())
             .filter(|root| *root >= 0)
             .collect();
+        // FO4 crashes on an empty entry in this list when it copies the model.
+        for block in &mut self.blocks {
+            let Some(NifValue::Array(extra)) = block.get_field_mut("Extra Data List") else { continue };
+            let before = extra.len();
+            extra.retain(|id| !usize::try_from(id.as_i64()).is_ok_and(|id| remove.contains(&id)));
+            if extra.len() < before {
+                let left = extra.len() as u64;
+                block.set_field("Num Extra Data List", NifValue::UInt(left));
+            }
+        }
         self.remap_refs(&id_map);
         self.rebuild_header();
     }
@@ -846,6 +856,79 @@ pub(crate) fn bare_name(key: &str) -> &str {
 }
 
 impl NifFile {
+    /// The string an entry of a sequence's `Controlled Blocks` calls `name` ("Node Name", "Controller Type"...). NIFs 10.2 to
+    /// 20.1 store it as an offset into a string palette.
+    pub fn sequence_entry_string(&self, entry: &IndexMap<String, NifValue>, name: &str) -> Result<String, String> {
+        if let Some(NifValue::String(direct)) = entry.get(name).filter(|value| !matches!(value, NifValue::String(text) if text.is_empty())) {
+            return Ok(direct.clone());
+        }
+        let Some(offset) = entry.get(&format!("{name} Offset")).map(|value| value.as_i64() as u32).filter(|offset| *offset != u32::MAX) else {
+            return Ok(String::new());
+        };
+        let fail = || format!("Invalid string palette reference for {name} at {offset}");
+        let Some(NifValue::String(palette)) = entry
+            .get("String Palette")
+            .and_then(|id| usize::try_from(id.as_i64()).ok())
+            .and_then(|id| self.blocks.get(id))
+            .filter(|block| block.type_name == "NiStringPalette")
+            .and_then(|block| match block.get_field("Palette") {
+                Some(NifValue::Struct(palette)) => palette.get("Palette"),
+                _ => None,
+            })
+        else {
+            return Err(fail());
+        };
+        let offset = offset as usize;
+        let tail = palette.as_bytes().get(offset..).ok_or_else(fail)?;
+        if offset != 0 && palette.as_bytes()[offset - 1] != 0 {
+            return Err(fail());
+        }
+        let end = tail.iter().position(|byte| *byte == 0).ok_or_else(fail)?;
+        String::from_utf8(tail[..end].to_vec()).map_err(|_| fail())
+    }
+
+    /// Gives every sequence entry its names as strings, the only form FO4 and the converter passes know. An entry that names no
+    /// property or ID has no value there in FO4's models, not an empty text.
+    pub(crate) fn resolve_sequence_palettes(&mut self) -> Result<(), String> {
+        if self.header.version_packed > 0x14010000 {
+            return Ok(());
+        }
+        for id in 0..self.blocks.len() {
+            let Some(NifValue::Array(entries)) = self.blocks[id].get_field("Controlled Blocks") else { continue };
+            let mut named = entries.clone();
+            for entry in &mut named {
+                let NifValue::Struct(fields) = entry else { continue };
+                for name in ["Node Name", "Property Type", "Controller Type", "Controller ID", "Interpolator ID"] {
+                    let text = self.sequence_entry_string(fields, name).map_err(|error| format!("block {id}: {error}"))?;
+                    if !text.is_empty() {
+                        fields.insert(name.to_string(), NifValue::String(text));
+                    } else if name != "Node Name" {
+                        fields.insert(name.to_string(), NifValue::Null);
+                    }
+                    fields.shift_remove(&format!("{name} Offset"));
+                }
+                fields.shift_remove("String Palette");
+            }
+            self.blocks[id].set_field("Controlled Blocks", NifValue::Array(named));
+            self.blocks[id].fields.shift_remove("String Palette");
+        }
+        Ok(())
+    }
+
+    /// NIFs 10.1.0.x say in a field of its own what the flags say since: a controller manager drives this block.
+    pub(crate) fn move_manager_controlled_into_flags(&mut self) {
+        for block in &mut self.blocks {
+            if block.fields.shift_remove("Manager Controlled").is_none_or(|managed| managed.as_i64() == 0) {
+                continue;
+            }
+            let flags = match block.type_name.starts_with("NiBlend") {
+                true => 1,
+                false => block.get_field("Flags").map_or(0, NifValue::as_i64) as u64 | 1 << 5,
+            };
+            block.set_field("Flags", NifValue::UInt(flags));
+        }
+    }
+
     /// NetImmerse 3.3/4.x files (Oblivion's markers) as the 10.x+ blocks the conversion reads: the extra-data chain becomes the
     /// list, per-object velocity and bounding volume go, pointer-valued `Has` flags become 0/1, fields the old format lacks take
     /// their defaults, and a geometry root gets a node.
@@ -919,7 +1002,7 @@ fn default_game_versions(game: &str) -> ((u8, u8, u8, u8), u32, u32) {
     }
 }
 
-fn default_value_for_field(
+pub(crate) fn default_value_for_field(
     fdef: &crate::schema::FieldDef,
     schema: &crate::schema::NifSchema,
 ) -> NifValue {
@@ -1645,6 +1728,10 @@ mod tests {
                     .collect();
                 for (new_id, block) in expected_removed.blocks.iter_mut().enumerate() {
                     block.block_id = new_id;
+                    if block.get_field("Extra Data List") == Some(&NifValue::Array(vec![NifValue::Ref(-1)])) {
+                        block.set_field("Num Extra Data List", NifValue::UInt(0));
+                        block.set_field("Extra Data List", NifValue::Array(Vec::new()));
+                    }
                 }
                 expected_removed.header.footer_roots = nif
                     .header

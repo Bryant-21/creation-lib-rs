@@ -11,6 +11,7 @@ pub mod global_blend;
 pub mod height_resample;
 pub mod heightmap_dds;
 pub mod land_encode;
+pub mod land_fit;
 pub mod raw_terrain;
 pub mod sf_frame;
 pub mod texture_bridge;

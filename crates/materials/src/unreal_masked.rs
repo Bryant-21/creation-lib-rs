@@ -188,9 +188,10 @@ pub fn normalize_export(export: &Value) -> Result<Value> {
         "proof":{"recipe":"oblivion-base-compiled-v1","shader_maps":qualities,"switches":payload["switches"]},
         // Mesh vertex colours only feed the blood and dirt masks, and a material with any of those inputs active was rejected above.
         "vertex_colors":"unused","base_color_grading":common["grading"]});
-    if let Some(tint) = common["tint"].as_array().filter(|tint| tint[..3].iter().any(|c| c.as_f64() != Some(1.))) {
-        notes.push("BaseTint is baked into the base color as a multiply");
-        normalized["base_color_adjust"] = json!({"desaturation":0.0,"multiply":&tint[..3]});
+    // Under an overlay a white tint is not neutral: it brightens.
+    if let Some(tint) = common["tint"].as_array() {
+        notes.push("BaseTint is baked into the base color as an overlay");
+        normalized["base_color_adjust"] = json!({"desaturation":0.0,"multiply":[1.0, 1.0, 1.0],"overlay_tint":[tint[0], tint[1], tint[2], 1.0]});
     }
     if masked {
         normalized["masked"] = json!({"threshold":threshold,"two_sided":two_sided,"proof":{"recipe":"oblivion-base-compiled-v1",
@@ -272,7 +273,7 @@ mod tests {
         assert!(normalize_export(&export).unwrap_err().to_string().contains("disagree"));
         let tint = export["payload"]["compiled_parameters"][1]["numeric_parameters"][13].clone();
         export["payload"]["compiled_parameters"][0]["numeric_parameters"].as_array_mut().unwrap().push(tint);
-        assert_eq!(normalize_export(&export).unwrap()["base_color_adjust"]["multiply"], json!([0.5, 1.0, 1.0]));
+        assert_eq!(normalize_export(&export).unwrap()["base_color_adjust"]["overlay_tint"], json!([0.5, 1.0, 1.0, 1.0]));
     }
 
     #[test]

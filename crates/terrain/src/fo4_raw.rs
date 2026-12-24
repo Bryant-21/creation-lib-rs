@@ -1,6 +1,6 @@
 //! Fallout 4 LAND texture layers -> raw BTD4 selector patches.
-//! FO4 blends a quadrant's base and ATXT overlays sequentially: an overlay of opacity `a` covers `a` and scales
-//! everything below by `1 - a`. The raw route walks the palette front to back in descending bank id, giving each
+//! FO4 adds a quadrant's layers up (see `land_fit`): an ATXT opacity is the overlay's final weight and the base takes
+//! what they leave. The raw route walks the palette front to back in descending bank id, giving each
 //! material `coverage * (1 - covered so far)` and the last id the rest. Native grid unit = 32 world units (64 per
 //! quadrant), so quadrant (gx, gy) has native-grid origin (64 gx, 64 gy).
 
@@ -37,17 +37,17 @@ pub struct EncodeStats {
 /// FO4 final per-vertex weights, base first, duplicate ids summed.
 pub fn final_weights(quadrant: &Fo4Quadrant) -> Option<Vec<(u8, Vec<f32>)>> {
     let base = quadrant.base?;
-    let mut layers: Vec<(u8, Vec<f32>)> = vec![(base, vec![1.0; QUAD_VERTEX_COUNT])];
-    for (id, opacity) in &quadrant.overlays {
-        if opacity.len() != QUAD_VERTEX_COUNT {
-            return None;
+    if quadrant.overlays.iter().any(|(_, opacity)| opacity.len() != QUAD_VERTEX_COUNT) {
+        return None;
+    }
+    let mut layers: Vec<(u8, Vec<f32>)> = vec![(base, vec![0.0; QUAD_VERTEX_COUNT])];
+    layers.extend(quadrant.overlays.iter().map(|(id, opacity)| (*id, opacity.iter().map(|a| a.clamp(0.0, 1.0)).collect())));
+    for vertex in 0..QUAD_VERTEX_COUNT {
+        let covered: f32 = layers[1..].iter().map(|(_, weights)| weights[vertex]).sum();
+        layers[0].1[vertex] = (1.0 - covered).max(0.0);
+        if covered > 1.0 {
+            layers.iter_mut().for_each(|(_, weights)| weights[vertex] /= covered);
         }
-        for (_, weights) in layers.iter_mut() {
-            for (weight, alpha) in weights.iter_mut().zip(opacity) {
-                *weight *= 1.0 - alpha.clamp(0.0, 1.0);
-            }
-        }
-        layers.push((*id, opacity.iter().map(|a| a.clamp(0.0, 1.0)).collect()));
     }
     let mut merged: Vec<(u8, Vec<f32>)> = Vec::new();
     for (id, weights) in layers {
@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn descending_queue_reproduces_the_mixture_in_any_layer_order() {
-        let quadrant = Fo4Quadrant { base: Some(3), overlays: vec![(7, flat(0.5)), (5, flat(0.5))] };
+        let quadrant = Fo4Quadrant { base: Some(3), overlays: vec![(7, flat(0.25)), (5, flat(0.5))] };
         let (selectors, stats) = encode_quadrant(&quadrant).unwrap();
         assert_eq!(stats.dropped_materials, 0);
         assert_eq!(selectors.palette, [7, 5, 3, 0, 0, 0, 0, 0]);
@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn more_than_six_materials_keep_the_heaviest_six() {
-        let overlays = (2..=8).map(|id| (id as u8, flat(1.0 / id as f32))).collect();
+        let overlays = (2..=8).map(|id| (id as u8, flat(0.4 / id as f32))).collect();
         let (selectors, stats) = encode_quadrant(&Fo4Quadrant { base: Some(1), overlays }).unwrap();
         assert_eq!(stats.dropped_materials, 2);
         let ids: Vec<u8> = PALETTE_SLOTS.iter().map(|s| selectors.palette[*s]).collect();

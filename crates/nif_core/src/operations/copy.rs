@@ -147,6 +147,44 @@ pub fn copy_blocks(
     id_map
 }
 
+/// Copies skinned shapes under `target`'s root and binds them to the bones it has by name; the ones it lacks are copied under the
+/// root too. `copy_blocks` alone follows a skin's Skeleton Root and brings the old tree along with nothing holding it: FO4 frees
+/// that root and the bones it lists once the file is read, while the skins still point at them.
+pub fn copy_skinned_shapes(source: &NifFile, shapes: &[usize], target: &mut NifFile) -> HashMap<usize, usize> {
+    let mut source = source.clone();
+    let mut skins = IndexMap::new();
+    for &shape in shapes {
+        let skin = ["Skin", "Skin Instance"].into_iter().find_map(|field| match source.blocks[shape].get_field(field) {
+            Some(NifValue::Ref(id)) => usize::try_from(*id).ok(),
+            _ => None,
+        });
+        if let Some(skin) = skin
+            && let Some(NifValue::Array(bones)) = source.blocks[skin].get_field("Bones").cloned()
+        {
+            source.blocks[skin].set_field("Skeleton Root", NifValue::Ref(-1));
+            source.blocks[skin].set_field("Bones", NifValue::Array(Vec::new()));
+            skins.entry(skin).or_insert(bones);
+        }
+    }
+    let id_map = copy_blocks(&source, shapes, target, Some(0));
+    let name = |block: &NifBlock| match block.get_field("Name") {
+        Some(NifValue::String(name)) => Some(name.trim_end_matches('\0').to_ascii_lowercase()),
+        _ => None,
+    };
+    for (skin, mut bones) in skins {
+        for bone in &mut bones {
+            let NifValue::Ref(id) = bone else { continue };
+            let Ok(old) = usize::try_from(*id) else { continue };
+            let wanted = name(&source.blocks[old]);
+            let own = target.blocks.iter().position(|block| block.type_name == "NiNode" && wanted.is_some() && name(block) == wanted);
+            *id = own.unwrap_or_else(|| copy_blocks(&source, &[old], target, Some(0))[&old]) as i32;
+        }
+        target.blocks[id_map[&skin]].set_field("Bones", NifValue::Array(bones));
+        target.blocks[id_map[&skin]].set_field("Skeleton Root", NifValue::Ref(0));
+    }
+    id_map
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,5 +213,44 @@ mod tests {
             let expected = id_map[&source_target] as i32;
             assert_eq!(copied.fields.get(field), Some(&NifValue::Ref(expected)), "{field}");
         }
+    }
+
+    #[test]
+    fn copied_skinned_shapes_use_bones_the_target_holds() {
+        let node = |nif: &mut NifFile, name: &str| {
+            let id = nif.add_block("NiNode", None);
+            nif.blocks[id].set_field("Name", NifValue::String(name.to_string()));
+            nif.blocks[id].set_field("Children", NifValue::Array(Vec::new()));
+            id
+        };
+        let hang = |nif: &mut NifFile, ids: &[usize]| {
+            nif.blocks[0].set_field("Num Children", NifValue::UInt(ids.len() as u64));
+            nif.blocks[0].set_field("Children", NifValue::Array(ids.iter().map(|id| NifValue::Ref(*id as i32)).collect()));
+        };
+        let mut feet = NifFile::new("fo4");
+        let bones = ["Calf", "Toe"].map(|name| node(&mut feet, name));
+        let skin = feet.add_block("BSSkin::Instance", None);
+        feet.blocks[skin].set_field("Skeleton Root", NifValue::Ref(0));
+        feet.blocks[skin].set_field("Num Bones", NifValue::UInt(2));
+        feet.blocks[skin].set_field("Bones", NifValue::Array(bones.map(|id| NifValue::Ref(id as i32)).to_vec()));
+        let shape = feet.add_block("BSTriShape", None);
+        feet.blocks[shape].set_field("Skin", NifValue::Ref(skin as i32));
+        hang(&mut feet, &[bones[0], bones[1], shape]);
+        let mut armour = NifFile::new("fo4");
+        let calf = node(&mut armour, "Calf");
+        hang(&mut armour, &[calf]);
+
+        let freed = |nif: &NifFile| crate::fo4_layout::faults(&nif.clone().to_bytes().unwrap()).unwrap().iter().any(|fault| fault.contains("frees after loading"));
+        let mut dragged = armour.clone();
+        copy_blocks(&feet, &[shape], &mut dragged, Some(0));
+        assert!(freed(&dragged), "the old root comes along and takes its bones with it");
+
+        let ids = copy_skinned_shapes(&feet, &[shape], &mut armour);
+        assert!(!freed(&armour));
+        let Some(NifValue::Array(bound)) = armour.blocks[ids[&skin]].get_field("Bones") else { panic!("no bones") };
+        assert_eq!(bound[0], NifValue::Ref(calf as i32), "the armour's own calf");
+        let NifValue::Ref(toe) = bound[1] else { panic!("no toe") };
+        assert_eq!(armour.blocks[toe as usize].get_field("Name"), Some(&NifValue::String("Toe".to_string())));
+        assert!(!armour.blocks.iter().skip(1).any(|block| block.type_name == "BSFadeNode"), "no second root");
     }
 }

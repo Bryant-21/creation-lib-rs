@@ -40,6 +40,8 @@ struct Manifest {
     base_color_adjust: Option<BaseColorAdjust>,
     #[serde(default)]
     notes: Vec<String>,
+    #[serde(default)]
+    window: Option<crate::unreal_windows::Window>,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -48,6 +50,11 @@ struct BaseColorAdjust {
     multiply: [f32; 3],
     #[serde(default)]
     minimum_luminance: f32,
+    #[serde(default)]
+    maximum_luminance: Option<f32>,
+    /// `BaseTint` and its amount: overlaid on the texture before the multiply, with the desaturation last.
+    #[serde(default)]
+    overlay_tint: Option<[f32; 4]>,
 }
 
 #[derive(Deserialize)]
@@ -73,30 +80,47 @@ impl Manifest {
     }
 }
 
-/// UE Desaturation node (default luminance factors) then a per-channel multiply, in linear space.
+pub(super) fn srgb_to_linear(value: u8) -> f32 {
+    let c = f32::from(value) / 255.0;
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+pub(super) fn linear_to_srgb(c: f32) -> u8 {
+    let c = c.clamp(0.0, 1.0);
+    let s = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    (s * 255.0).round() as u8
+}
+
+pub(super) fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+pub(super) fn overlay(base: f32, tint: f32) -> f32 {
+    if base < 0.5 { 2.0 * base * tint } else { 1.0 - 2.0 * (1.0 - base) * (1.0 - tint) }
+}
+
+/// UE Desaturation node (default luminance factors) and a per-channel multiply, in linear space.
 fn adjust_base_color(pixels: &mut [u8], adjust: &BaseColorAdjust) {
-    let decode: Vec<f32> = (0..=255u8).map(|v| {
-        let c = f32::from(v) / 255.0;
-        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-    }).collect();
-    let encode = |c: f32| {
-        let c = c.clamp(0.0, 1.0);
-        let s = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-        (s * 255.0).round() as u8
-    };
+    let decode: Vec<f32> = (0..=255u8).map(srgb_to_linear).collect();
     let luminance = |c: [f32; 3]| c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
     let adjusted = |pixel: &[u8]| {
         let linear = [0, 1, 2].map(|c| decode[usize::from(pixel[c])]);
-        let gray = luminance(linear);
-        [0, 1, 2].map(|c| (linear[c] + (gray - linear[c]) * adjust.desaturation) * adjust.multiply[c])
+        let multiplied = |color: [f32; 3]| [0, 1, 2].map(|c| color[c] * adjust.multiply[c]);
+        let desaturated = |color: [f32; 3]| { let gray = luminance(color); color.map(|c| c + (gray - c) * adjust.desaturation) };
+        match adjust.overlay_tint {
+            Some(tint) => desaturated(multiplied([0, 1, 2].map(|c| mix(linear[c], overlay(linear[c], tint[c]), tint[3])))),
+            None => multiplied(desaturated(linear)),
+        }
     };
-    let mean = if adjust.minimum_luminance > 0.0 {
+    let mean = if adjust.minimum_luminance > 0.0 || adjust.maximum_luminance.is_some() {
         pixels.chunks_exact(4).map(|pixel| f64::from(luminance(adjusted(pixel)))).sum::<f64>() as f32 / (pixels.len() / 4) as f32
     } else { 0.0 };
-    let gain = if mean > 0.0 { (adjust.minimum_luminance / mean).max(1.0) } else { 1.0 };
+    let gain = match adjust.maximum_luminance {
+        Some(maximum) if mean > maximum => maximum / mean,
+        _ if mean > 0.0 => (adjust.minimum_luminance / mean).max(1.0),
+        _ => 1.0,
+    };
     for pixel in pixels.chunks_exact_mut(4) {
         let color = adjusted(pixel);
-        for channel in 0..3 { pixel[channel] = encode(color[channel] * gain); }
+        for channel in 0..3 { pixel[channel] = linear_to_srgb(color[channel] * gain); }
     }
 }
 
@@ -149,6 +173,12 @@ fn rmaos(pixel: &[u8], roughness: [f32; 2], metallic: [f32; 2], f0: f32) -> [u8;
 
 pub(super) fn top_mip_rgba(image: &ScratchImage) -> Result<ScratchImage> {
     let top = image.image(0, 0, 0).ok_or("Missing texture top mip")?;
+    // DirectXTex refuses a conversion to the image's own format.
+    if top.format == DXGI_FORMAT::DXGI_FORMAT_R8G8B8A8_UNORM {
+        let mut copy = ScratchImage::default();
+        copy.initialize_from_image(top, false, CP_FLAGS::CP_FLAGS_NONE)?;
+        return Ok(copy);
+    }
     Ok(if top.format.is_compressed() {
         top.decompress(DXGI_FORMAT::DXGI_FORMAT_R8G8B8A8_UNORM)?
     } else {
@@ -156,22 +186,27 @@ pub(super) fn top_mip_rgba(image: &ScratchImage) -> Result<ScratchImage> {
     })
 }
 
+/// Envelope version of the `.pbrm` files; Fusion Shaders reads this version only with its OpenPBR value names.
+pub const PBRM_VERSION: u32 = 6;
+
 fn pbrm_document(prefix: &str, normal_strength: f32, f0: f32) -> Value {
+    let ior = (1.0 + f0.sqrt()) / (1.0 - f0.sqrt());
     json!({
-        "schema": "FO4.PBRM.Material", "schemaVersion": 5, "shader": "Standard",
-        "requirements": {"standard.primaryUv": 1},
+        "schema": "FO4.PBRM.Material", "schemaVersion": PBRM_VERSION, "shader": "Standard",
+        "requirements": {"standard.primaryUv": 1, "standard.openPbrNames": 1},
         "settings": {
             "Transparency/Composition": {"mode": "Opaque", "alpha": 1.0},
             "Shading/Core": {"twoSided": false}
         },
         "primaryUv": {
             "primaryBaseColor": {"enabled": true, "path": format!("{prefix}_d.dds"),
-                "values": {"overrideColor": false, "overrideOpacity": true, "opacity": 1.0}},
+                "values": {"base_color_override": false, "geometry_opacity_override": true, "geometry_opacity": 1.0}},
             "primaryNormal": {"enabled": true, "path": format!("{prefix}_n.dds"),
-                "values": {"overrideNormal": false, "strength": normal_strength, "heightInBlue": false}},
+                "values": {"geometry_normal_override": false, "geometry_normal_strength": normal_strength, "geometry_height_in_blue": false}},
             "primaryRmaos": {"enabled": true, "path": format!("{prefix}_rmaos.dds"),
-                "values": {"overrideRoughness": false, "overrideMetallic": false, "overrideAo": false,
-                    "overrideF0": true, "f0": f0}}
+                "values": {"specular_roughness_override": false, "base_metalness_override": false, "ambient_occlusion_override": false,
+                    "specular_weight_override": true, "specular_weight": 1.0}},
+            "primarySpecularColor": {"enabled": false, "values": {"specular_ior": ior}}
         }
     })
 }
@@ -335,7 +370,7 @@ fn write_material(bgsm_path: &Path, bgsm: &BgsmData, document: &Value) -> Result
     fs::write(bgsm_path, bgsm::write(bgsm))?;
     let payload = serde_json::to_vec_pretty(document)?;
     let mut envelope = b"PBRM".to_vec();
-    envelope.extend_from_slice(&5u32.to_le_bytes());
+    envelope.extend_from_slice(&PBRM_VERSION.to_le_bytes());
     envelope.extend_from_slice(&u32::try_from(payload.len())?.to_le_bytes());
     envelope.extend_from_slice(&payload);
     fs::write(bgsm_path.with_extension("pbrm"), &envelope)?;
@@ -383,7 +418,7 @@ pub fn write_foliage_cards(data: &Path, prefix: &str, two_sided: bool, size: u32
     document["settings"]["Transparency/Composition"] = json!({"mode":"Alpha Test", "alphaSource":"Base Color A", "alpha":1.0,
         "threshold":f64::from(FOLIAGE_ALPHA_TEST) / 255.0});
     document["settings"]["Shading/Core"]["twoSided"] = json!(two_sided);
-    document["primaryUv"]["primaryBaseColor"]["values"]["overrideOpacity"] = json!(false);
+    document["primaryUv"]["primaryBaseColor"]["values"]["geometry_opacity_override"] = json!(false);
     write_material(&data.join(format!("Materials/{prefix}.bgsm")), &bgsm, &document)?;
     Ok(())
 }
@@ -412,7 +447,7 @@ pub fn convert_nnrm_manifest(normalized: &Value, input: &Path, output: &Path, pr
         return Err("Invalid UV transform".into());
     }
     if manifest.base_color_adjust.as_ref().is_some_and(|adjust| !(-2.0..=1.0).contains(&adjust.desaturation)
-        || adjust.multiply.iter().any(|m| !(0.0..=32.0).contains(m))) {
+        || adjust.multiply.iter().any(|m| !(0.0..=32.0).contains(m)) || adjust.overlay_tint.iter().flatten().any(|v| !v.is_finite())) {
         return Err("Unsupported base color adjustment".into());
     }
     let normal_strength = manifest.scalar("Normal Strength", 8.0)?;
@@ -423,7 +458,14 @@ pub fn convert_nnrm_manifest(normalized: &Value, input: &Path, output: &Path, pr
             .get(key)
             .ok_or_else(|| format!("Missing texture: {key}"))
     };
-    let base = load_texture(input, texture("base_color")?, "base_color")?;
+    let (base, packed) = match &manifest.window {
+        Some(window) => {
+            let (color, packed) = window.bake(&|key, srgb| load_texture(input, texture(key)?, if srgb { "base_color" } else { "linear" }))?;
+            (color, Some(packed))
+        }
+        None => (load_texture(input, texture("base_color")?, "base_color")?,
+            manifest.textures.get("nnrm").map(|packed| top_mip_rgba(&load_texture(input, packed, "nnrm")?)).transpose()?),
+    };
     let alpha_coverage = if let Some(masked) = &manifest.masked {
         let pixels = top_mip_rgba(&base)?;
         let discarded = pixels.pixels().chunks_exact(4).filter(|pixel| f32::from(pixel[3]) / 255.0 < masked.threshold).count();
@@ -450,14 +492,10 @@ pub fn convert_nnrm_manifest(normalized: &Value, input: &Path, output: &Path, pr
         let gpu = |levels: &[(u32, u32, &[u8])], srgb: bool| directxtex_native::compress_bc7_gpu_batch(levels, srgb);
         reencoded = Some(directxtex_native::encode_dds_from_rgba8_chain(&chain, "BC7_UNORM", true, Some(&gpu))?);
     }
-    let decoded;
     // A surface with no packed map is flat with constant roughness and metallic.
     const FLAT: [u8; 64] = { let mut p = [255u8; 64]; let mut i = 0; while i < 64 { p[i] = 128; p[i + 1] = 128; i += 4; } p };
-    let (width, height, pixels): (u32, u32, &[u8]) = match manifest.textures.get("nnrm") {
-        Some(packed) => {
-            decoded = top_mip_rgba(&load_texture(input, packed, "nnrm")?)?;
-            (decoded.metadata().width as u32, decoded.metadata().height as u32, decoded.pixels())
-        }
+    let (width, height, pixels): (u32, u32, &[u8]) = match &packed {
+        Some(packed) => (packed.metadata().width as u32, packed.metadata().height as u32, packed.pixels()),
         None if roughness[0] == roughness[1] && metallic[0] == metallic[1] => (4, 4, &FLAT),
         None => return Err("Missing texture: nnrm".into()),
     };
@@ -517,7 +555,7 @@ pub fn convert_nnrm_manifest(normalized: &Value, input: &Path, output: &Path, pr
         bgsm.header.two_sided = masked.two_sided;
         document["settings"]["Transparency/Composition"] = json!({"mode":"Alpha Test", "alphaSource":"Base Color A", "alpha":1.0, "threshold":masked.threshold});
         document["settings"]["Shading/Core"]["twoSided"] = json!(masked.two_sided);
-        document["primaryUv"]["primaryBaseColor"]["values"]["overrideOpacity"] = json!(false);
+        document["primaryUv"]["primaryBaseColor"]["values"]["geometry_opacity_override"] = json!(false);
         document["sourceProof"] = normalized["masked"]["proof"].clone();
     }
     let payload = write_material(&bgsm_path, &bgsm, &document)?;
@@ -571,10 +609,10 @@ mod tests {
     #[test]
     fn foliage_too_dark_without_its_translucency_is_brightened_in_its_own_hue() {
         let mut pixels = [200u8, 220, 100, 255, 100, 110, 50, 7].to_vec();
-        adjust_base_color(&mut pixels, &BaseColorAdjust { desaturation: 0.0, multiply: [0.01; 3], minimum_luminance: 0.03 });
+        adjust_base_color(&mut pixels, &BaseColorAdjust { desaturation: 0.0, multiply: [0.01; 3], minimum_luminance: 0.03, maximum_luminance: None, overlay_tint: None });
         assert!(pixels[1] > 50 && pixels[1] > pixels[0] && pixels[0] > pixels[2] && pixels[7] == 7, "{pixels:?}");
         let mut bright = [200u8, 220, 100, 255].to_vec();
-        adjust_base_color(&mut bright, &BaseColorAdjust { desaturation: 0.0, multiply: [1.0; 3], minimum_luminance: 0.03 });
+        adjust_base_color(&mut bright, &BaseColorAdjust { desaturation: 0.0, multiply: [1.0; 3], minimum_luminance: 0.03, maximum_luminance: None, overlay_tint: None });
         assert_eq!(bright, [200, 220, 100, 255]);
     }
 
@@ -720,13 +758,25 @@ mod tests {
         assert!(bgsm.header.alpha_test && bgsm.header.two_sided);
         let document: Value = serde_json::from_slice(&source_vfs::read(output.join("material.pbrm.json")).unwrap()).unwrap();
         assert_eq!(document["settings"]["Transparency/Composition"]["mode"], "Alpha Test");
-        assert_eq!(document["primaryUv"]["primaryBaseColor"]["values"]["overrideOpacity"], false);
+        assert_eq!(document["primaryUv"]["primaryBaseColor"]["values"]["geometry_opacity_override"], false);
+        let ior = document["primaryUv"]["primarySpecularColor"]["values"]["specular_ior"].as_f64().unwrap();
+        assert!((ior - 1.5).abs() < 1e-5, "Specular 0.5 is F0 0.04, IOR 1.5: {ior}");
         let mips = directxtex_native::read_dds_mips_rgba8(&output.join("Textures/masked_d.dds")).unwrap();
         let alpha: Vec<_> = mips.mips[0].2.chunks_exact(4).map(|pixel| pixel[3]).collect();
         assert_eq!(alpha, (0..16).map(|i| if i < 8 {0} else {255}).collect::<Vec<_>>());
         let evidence: Value = serde_json::from_slice(&source_vfs::read(output.join("conversion.json")).unwrap()).unwrap();
         assert_eq!(evidence["alpha_coverage"]["discarded"], 8);
         assert_eq!(evidence["alpha_coverage"]["retained"], 8);
+    }
+
+    #[test]
+    fn a_layer_tint_is_overlaid_and_only_then_desaturated() {
+        let mut pixels = [100, 100, 100, 255, 200, 200, 200, 255];
+        adjust_base_color(&mut pixels, &BaseColorAdjust { desaturation: 0.5, multiply: [1.0; 3], minimum_luminance: 0.0, maximum_luminance: None, overlay_tint: Some([0.25, 0.5, 1.0, 1.0]) });
+        assert!(pixels.iter().zip([86u8, 99, 120, 255, 181, 199, 229, 255]).all(|(a, b)| a.abs_diff(b) <= 1), "{pixels:?}");
+        let mut plaster = [200, 200, 200, 255, 188, 188, 188, 255];
+        adjust_base_color(&mut plaster, &BaseColorAdjust { desaturation: 0.0, multiply: [2.0; 3], minimum_luminance: 0.0, maximum_luminance: Some(0.5), overlay_tint: None });
+        assert!(plaster[0].abs_diff(193) <= 1 && plaster[4].abs_diff(182) <= 1, "a base brighter than white keeps its detail: {plaster:?}");
     }
 
     #[test]

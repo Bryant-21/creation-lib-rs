@@ -11,6 +11,8 @@
 //! HUDFramework widget `WeaponCND.swf` records for `flash.display.MovieClip`,
 //! and reproduce its depths (`cinit` 9, `iinit` 10).
 
+use crate::ast::{BinOp, TypeRef};
+
 /// `(qualified name, qualified superclass)`. `Object` is the root and is the
 /// only entry with no superclass.
 const BUILTIN_HIERARCHY: &[(&str, &str)] = &[
@@ -47,6 +49,60 @@ pub const TOP_LEVEL_TYPES: &[&str] = &[
     "Object", "Class", "Function", "Boolean", "Number", "int", "uint", "String", "Array", "Date",
     "Error", "RegExp", "XML", "XMLList", "Math", "JSON", "void",
 ];
+
+/// Number properties of the display list, recognised by name because the type of most objects is unknown here.
+pub const DISPLAY_NUMBERS: &[&str] = &[
+    "x",
+    "y",
+    "width",
+    "height",
+    "alpha",
+    "rotation",
+    "scaleX",
+    "scaleY",
+    "textWidth",
+    "textHeight",
+    "mouseX",
+    "mouseY",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Numeric {
+    /// `int` or `uint`.
+    Integer,
+    Number,
+}
+
+pub fn declared_numeric(ty: &TypeRef) -> Option<Numeric> {
+    match ty {
+        TypeRef::Named(name) => match name.joined().as_str() {
+            "Number" => Some(Numeric::Number),
+            "int" | "uint" => Some(Numeric::Integer),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// What an arithmetic operator leaves behind. Scaleform makes a Number of everything but a sum of two integers
+/// and the bit operators, whatever the operands are.
+pub fn binary_numeric(op: BinOp, lhs: Option<Numeric>, rhs: Option<Numeric>) -> Option<Numeric> {
+    match op {
+        BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => Some(Numeric::Number),
+        BinOp::Add => merged_numeric(lhs, rhs),
+        BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr | BinOp::UShr => {
+            Some(Numeric::Integer)
+        }
+        _ => None,
+    }
+}
+
+pub fn merged_numeric(a: Option<Numeric>, b: Option<Numeric>) -> Option<Numeric> {
+    match (a?, b?) {
+        (Numeric::Integer, Numeric::Integer) => Some(Numeric::Integer),
+        _ => Some(Numeric::Number),
+    }
+}
 
 pub fn builtin_super(qualified: &str) -> Option<&'static str> {
     BUILTIN_HIERARCHY

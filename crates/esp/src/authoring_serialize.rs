@@ -1,7 +1,7 @@
 use super::super::{
     CompiledSchema, LocalizedStringsState, SchemaArrayJson, SchemaConditionJson, SchemaEnumJson,
     SchemaFieldJson, SchemaRecordJson, SchemaSubrecordJson, SchemaUnionVariantJson,
-    authoring_camel_case, authoring_key_name,
+    authoring_camel_case,
 };
 use crate::plugin_runtime::condition_functions::{
     CtdaParamKey, infer_game_from_plugins, lookup_ctda_function,
@@ -3302,7 +3302,7 @@ fn serialize_struct_value_json(
                 if count_fields.contains(field.id.as_str()) {
                     continue;
                 }
-                let key = authoring_key_name(field.display_label.as_deref(), field.id.as_str());
+                let key = field.authoring_key();
                 let raw_val = m.get(field.id.as_str()).unwrap_or(&serde_json::Value::Null);
                 let serialized =
                     serialize_field_value_json(raw_val, field, schema, masters, plugin_name);
@@ -5146,6 +5146,7 @@ mod tests {
             fields: Vec::new(),
             default_value: None,
             presence_conditions: Vec::new(),
+            ..Default::default()
         }
     }
 
@@ -5175,6 +5176,7 @@ mod tests {
             fields: Vec::new(),
             default_value: None,
             presence_conditions: Vec::new(),
+            ..Default::default()
         }
     }
 
@@ -5526,6 +5528,7 @@ mod tests {
             fields: Vec::new(),
             default_value: None,
             presence_conditions: Vec::new(),
+            ..Default::default()
         }
     }
 

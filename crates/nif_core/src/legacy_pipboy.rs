@@ -405,7 +405,7 @@ pub fn merge_glove(nif: &mut NifFile, glove: &NifFile) -> usize {
     if shapes.is_empty() {
         return 0;
     }
-    crate::operations::copy::copy_blocks(glove, &shapes, nif, Some(0));
+    crate::operations::copy::copy_skinned_shapes(glove, &shapes, nif);
     shapes.len()
 }
 

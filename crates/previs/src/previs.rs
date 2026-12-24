@@ -2092,6 +2092,37 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_child_world_without_pnam_shows_its_parents_land_under_its_own_cell() {
+        const PARENT: u32 = 0x0000_0900;
+        let (root, own_land) = (0x0000_0600, 0x0000_0800);
+        let land_at = |form_id: u32, height: f32| {
+            let vhgt = [&height.to_le_bytes()[..], &[0; 33 * 33 + 3]].concat();
+            record(b"LAND", form_id, 0, &[(b"DATA", 0x1Fu32.to_le_bytes().to_vec()), (b"VHGT", vhgt)])
+        };
+        let cluster = |name: &str, use_flags: Option<u16>| {
+            let parent_fields = [(b"EDID", zstr("Parent")), (b"DATA", vec![0]), (b"NAM0", vec![0; 8]), (b"NAM9", vec![0; 8])];
+            let parent_cells = [exterior_cell(0x0000_0901, 0, 0, &[]), cell_children(0x0000_0901, Vec::new(), vec![land_at(0x0000_0902, 100.0)])];
+            let parent = group(u32::from_le_bytes(*b"WRLD"), 0, &[
+                record(b"WRLD", PARENT, 0, &parent_fields),
+                group(PARENT, 1, &[group(0, 4, &[group(0, 5, &parent_cells)])]),
+            ]);
+            let mut fields = vec![(b"DATA", vec![0]), (b"WNAM", u32s(&[PARENT]))];
+            fields.extend(use_flags.map(|flags| (b"PNAM", flags.to_le_bytes().to_vec())));
+            let cells = vec![exterior_cell(root, 0, 0, &[]), cell_children(root, Vec::new(), vec![land_at(own_land, 10.0)])];
+            world_fields(name, fields, cells, vec![parent])
+        };
+        let ground = |fixture: &Fixture, target: u32| {
+            let (_, scene) = planned_scene(|sink| plan_exterior_cluster(&fixture.context(), WORLD, 0, 0, sink)).unwrap();
+            instance_of(&scene, target).map(|land| scene.geometries[land.model_index as usize].vertices[0][2])
+        };
+
+        let borrowed = cluster("land-parent-no-pnam", None);
+        assert_eq!((ground(&borrowed, root), ground(&borrowed, own_land)), (Some(800.0), None));
+        let not_borrowed = cluster("land-parent-lod-only", Some(0x0002));
+        assert_eq!((ground(&not_borrowed, root), ground(&not_borrowed, own_land)), (None, Some(80.0)));
+    }
+
+    #[test]
     fn fnv_land_without_heights_is_flat_at_the_world_default_and_vnml_heights_are_read() {
         let root = 0x0000_0600;
         let dnam = [1000.0f32.to_le_bytes(), 0.0f32.to_le_bytes()].concat();

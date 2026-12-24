@@ -125,6 +125,26 @@ pub(crate) const OBLIVION_HEAD_FIT: LegacyHeadFit = LegacyHeadFit {
     crown: (7.4, 10.4),
 };
 
+/// Skyrim's raw head space is its head bone's; the face phase sets a converted face's raw vertices on FO4's head bone.
+pub(crate) const SKYRIM_HEAD_PART_FIT: LegacyHeadFit = LegacyHeadFit {
+    origin: [0.0, -1.5475, 120.3436],
+    head: SKYRIM_FACE_FRAME,
+    face: SKYRIM_FACE_FRAME,
+    face_front: (0.0, 5.0),
+    crown: (9.0, 12.0),
+};
+const SKYRIM_FACE_FRAME: [(f32, f32); 3] = [(1.0, 0.0), (1.0, -0.8818), (1.0, 120.8437)];
+
+/// Hair, beards, brows and scars ride the converted face. The bodies in the same folder meet FO4's neck where they are,
+/// and headgear is worn by FO4's own heads too.
+pub(crate) fn skyrim_head_part_fit(source_path: &std::path::Path) -> Option<&'static LegacyHeadFit> {
+    let path = source_path.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+    ["character assets/hair/", "character assets/beards/", "character assets/faceparts/", "actors/dlc01/character/hair/"]
+        .iter()
+        .any(|folder| path.contains(folder))
+        .then_some(&SKYRIM_HEAD_PART_FIT)
+}
+
 /// The fit a converted head-weighted mesh of `source_game` takes, so it meets that game's converted faces.
 pub fn legacy_head_fit(source_game: &str, child: bool) -> Option<&'static LegacyHeadFit> {
     match source_game {
@@ -254,7 +274,7 @@ pub(crate) fn prepare_oblivion(nif: &mut NifFile, preserve_source_rig: bool, mes
         .map(|block| block.block_id)
         .collect();
     for &id in &ids {
-        split_by_depth_state(nif, id)?;
+        split_by_owner(nif, id);
         promote_lone_dark_layer(&mut nif.blocks[id]);
     }
     let ids: Vec<_> = nif.blocks.iter().filter(|block| block.type_name == "NiTexturingProperty").map(|block| block.block_id).collect();
@@ -263,16 +283,16 @@ pub(crate) fn prepare_oblivion(nif: &mut NifFile, preserve_source_rig: bool, mes
         let mut vertex_colors = false;
         let mut emissive_vertex_colors = false;
         let mut depth_flags = None;
+        let mut wearer_skin = false;
         for owner in &nif.blocks {
             let Some(NifValue::Array(properties)) = owner.get_field("Properties") else { continue };
             if !properties.iter().any(|value| value.as_i64() == id as i64) { continue; }
-            let flags = inherited_depth_flags(nif, owner.block_id)?;
-            if depth_flags.is_some_and(|previous| previous != flags) {
-                return Err("Oblivion shared material has conflicting depth states".into());
-            }
-            depth_flags = Some(flags);
+            depth_flags = Some(inherited_depth_flags(nif, owner.block_id)?);
             let material = properties.iter().filter_map(|value| usize::try_from(value.as_i64()).ok()).filter_map(|id| nif.blocks.get(id))
                 .find(|property| property.type_name == "NiMaterialProperty");
+            // Oblivion draws a garment's shapes with this material name in the wearer's own skin.
+            wearer_skin |= material.is_some_and(|material| matches!(material.get_field("Name"), Some(NifValue::String(name)) if name.trim_end_matches('\0').eq_ignore_ascii_case("skin")))
+                && owner.get_field("Skin Instance").is_some_and(|skin| skin.as_i64() >= 0);
             let additive = inherited_property(nif, owner.block_id, "NiAlphaProperty")?.is_some_and(blends_additively);
             for property in properties.iter().filter_map(|value| usize::try_from(value.as_i64()).ok()).filter_map(|id| nif.blocks.get(id)) {
                 if property.type_name != "NiVertexColorProperty" { continue; }
@@ -361,8 +381,7 @@ pub(crate) fn prepare_oblivion(nif: &mut NifFile, preserve_source_rig: bool, mes
         } else { String::new() };
         let has_glow = !glow.is_empty();
         let base = base.clone();
-        // shortcut: a texturing property shared by several shapes animates only the first one's shader.
-        let first_owner = nif.blocks.iter().find_map(|owner| match owner.get_field("Properties") {
+        let owner = nif.blocks.iter().find_map(|owner| match owner.get_field("Properties") {
             Some(NifValue::Array(properties)) if properties.iter().any(|value| value.as_i64() == id as i64) => {
                 owner.get_field("Name").and_then(|name| match name {
                     NifValue::String(name) => Some(name.trim_end_matches('\0').to_string()),
@@ -371,7 +390,7 @@ pub(crate) fn prepare_oblivion(nif: &mut NifFile, preserve_source_rig: bool, mes
             }
             _ => None,
         });
-        if let Some(name) = first_owner {
+        if let Some(name) = owner {
             crate::convert_file::adopt_texture_transform_controllers(nif, id, &name, &base);
         }
         let depth_flags = depth_flags.unwrap_or(3);
@@ -419,7 +438,9 @@ pub(crate) fn prepare_oblivion(nif: &mut NifFile, preserve_source_rig: bool, mes
         shader.set_field("Texture Set", NifValue::Ref(set as i32));
         shader.set_field("Shader Flags", NifValue::UInt(1 | depth_test));
         shader.set_field("Shader Flags 2", NifValue::UInt(depth_write | if vertex_colors { 1 << 5 } else { 0 }));
-        if has_glow {
+        if wearer_skin {
+            shader.set_field("Shader Type", NifValue::String("SHADER_SKIN".into()));
+        } else if has_glow {
             shader.set_field("Shader Type", NifValue::String("Glow Shader".into()));
         }
         shader.set_field("Texture Clamp Mode", clamp);
@@ -444,27 +465,21 @@ fn promote_lone_dark_layer(texturing: &mut crate::model::NifBlock) {
     texturing.set_field("Has Dark Texture", NifValue::Bool(false));
 }
 
-/// The depth state becomes part of the FO4 shader, so owners of one texturing property that inherit
-/// different NiZBufferProperty states each get their own copy.
-fn split_by_depth_state(nif: &mut NifFile, id: usize) -> Result<(), String> {
-    let mut owners = Vec::new();
-    for owner in &nif.blocks {
-        let Some(NifValue::Array(properties)) = owner.get_field("Properties") else { continue };
-        if properties.iter().any(|value| value.as_i64() == id as i64) {
-            owners.push((owner.block_id, inherited_depth_flags(nif, owner.block_id)?));
-        }
-    }
-    let Some(&(_, first)) = owners.first() else { return Ok(()) };
-    let mut copies = std::collections::HashMap::from([(first, id)]);
-    for (owner, flags) in owners {
-        let copy = *copies.entry(flags).or_insert_with(|| nif.add_block("NiTexturingProperty", Some(nif.blocks[id].fields.clone())));
+/// The texturing property becomes a shape's FO4 shader, and FO4 hangs while drawing shapes that share one shader block. Each
+/// owner also has its own depth state and vertex colours in it.
+fn split_by_owner(nif: &mut NifFile, id: usize) {
+    let is_owner = |block: &&crate::model::NifBlock| {
+        matches!(block.get_field("Properties"), Some(NifValue::Array(properties)) if properties.iter().any(|value| value.as_i64() == id as i64))
+    };
+    let owners = nif.blocks.iter().filter(is_owner).map(|block| block.block_id).collect::<Vec<_>>();
+    for owner in owners.into_iter().skip(1) {
+        let copy = nif.add_block("NiTexturingProperty", Some(nif.blocks[id].fields.clone()));
         if let Some(NifValue::Array(properties)) = nif.blocks[owner].fields.get_mut("Properties") {
             for property in properties.iter_mut().filter(|value| value.as_i64() == id as i64) {
                 *property = NifValue::Ref(copy as i32);
             }
         }
     }
-    Ok(())
 }
 
 fn inherited_depth_flags(nif: &NifFile, owner: usize) -> Result<u8, String> {

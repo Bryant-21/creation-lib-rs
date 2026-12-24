@@ -8,7 +8,7 @@ use std::borrow::Cow;
 
 use crate::error::{PrevisError, Result};
 use crate::f32ops::{Transform, euler_rotation};
-use crate::plugin::{Plugin, RecordRef, read_f32, read_i32, read_u32, zstring};
+use crate::plugin::{Plugin, RecordRef, Subrecords, read_f32, read_i32, read_u32, zstring};
 
 pub const CELL_FLAG_INTERIOR: u16 = 0x0001;
 pub const RECORD_FLAG_DELETED: u32 = 0x0000_0020;
@@ -20,7 +20,7 @@ pub const BASE_FLAG_IS_MARKER: u32 = 0x0080_0000;
 const WRLD_SMALL_WORLD: u8 = 0x01;
 const WRLD_NO_LANDSCAPE: u8 = 0x10;
 const WRLD_FIXED_DIMENSIONS: u8 = 0x40;
-const WRLD_PARENT_USE_LAND: u16 = 0x0001;
+const WRLD_PARENT_USE_LAND: u8 = 0x01;
 
 const DEFAULT_LAND_HEIGHT: f32 = -2048.0;
 
@@ -136,6 +136,15 @@ pub struct World {
     pub unverified_flags: u8,
 }
 
+/// The world whose LAND a world shows instead of its own. Without a `PNAM` the engine uses everything of the `WNAM`
+/// world; none of Oblivion's child worlds has one.
+pub fn land_parent(world: &Subrecords) -> Option<u32> {
+    let uses_parent_land = world
+        .first(b"PNAM")
+        .is_none_or(|flags| flags.first().is_some_and(|low| low & WRLD_PARENT_USE_LAND != 0));
+    world.first(b"WNAM").and_then(|d| read_u32(d, 0)).filter(|_| uses_parent_land)
+}
+
 pub fn read_world(plugin: &Plugin, record: &RecordRef) -> Result<World> {
     let subrecords = plugin.subrecords_at(record)?;
     let editor_id = subrecords
@@ -147,17 +156,12 @@ pub fn read_world(plugin: &Plugin, record: &RecordRef) -> Result<World> {
     if subrecords.first(b"NAM0").is_none() || subrecords.first(b"NAM9").is_none() {
         return Err(PrevisError::invalid(format!("WRLD {editor_id} requires Min and Max bounds")));
     }
-    let parent = subrecords.first(b"WNAM").and_then(|d| read_u32(d, 0));
-    let parent_flags = subrecords
-        .first(b"PNAM")
-        .map(|d| if d.len() >= 2 { u16::from_le_bytes([d[0], d[1]]) } else { d.first().copied().unwrap_or(0) as u16 })
-        .unwrap_or(0);
     Ok(World {
         form_id: record.form_id,
         editor_id,
         no_landscape: flags & WRLD_NO_LANDSCAPE != 0,
         default_land_height: subrecords.first(b"DNAM").and_then(|d| read_f32(d, 0)).unwrap_or(DEFAULT_LAND_HEIGHT),
-        land_parent: parent.filter(|_| parent_flags & WRLD_PARENT_USE_LAND != 0),
+        land_parent: land_parent(&subrecords),
         unverified_flags: flags & !known,
     })
 }

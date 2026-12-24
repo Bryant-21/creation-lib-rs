@@ -13,7 +13,7 @@ use crate::fo76_collision::{
     classify_source_body, collision_summary_is_invalid, is_dynamic_from_nif_signals,
     motion_type_label, nif_vertices_to_havok, summary_has_degenerate_collision_shape,
 };
-use crate::model::{NifBlock, NifFile, NifValue, value_f64};
+use crate::model::{NifBlock, NifFile, NifValue, RawVertexLayout, value_f64};
 use havok_native::collision::multi_body::{
     BodyMeta, BodyMotionType, build_fo4_multi_body_collision_with_constraints,
 };
@@ -722,6 +722,11 @@ fn convert_nif_file_impl(
         report.source_texture_refs = Some(nif.referenced_asset_paths().textures);
     }
     nif.upgrade_netimmerse_fields();
+    if let Err(error) = nif.resolve_sequence_palettes() {
+        report.errors.push(error);
+        return Ok(report);
+    }
+    nif.move_manager_controlled_into_flags();
     report.record_timing_ms("load", load_started);
     // From the source, before any pass drops or adds shapes: the 3D index counts the source's geometry.
     let swap_targets = crate::material_swaps::swap_targets(&nif, &options.material_swaps);
@@ -1067,6 +1072,7 @@ fn convert_nif_file_impl(
             propagate_texture_sets_by_material(&mut nif, &mut report);
             report.record_timing_ms("fo76_material_texture_sets", step_started);
             let step_started = Instant::now();
+            clear_fo76_shapes_with_broken_vertices(&mut nif, &mut report);
             strip_fo76_position_data(&mut nif, &mut report);
             report.record_timing_ms("fo76_position_data", step_started);
             let step_started = Instant::now();
@@ -1365,6 +1371,9 @@ fn convert_nif_file_impl(
 
     if target_game == "fo4" {
         let step_started = Instant::now();
+        if source_game != target_game {
+            complete_blocks_for_header(&mut nif, &mut report);
+        }
         audit_fo4_block_types(&nif, &mut report);
         report.record_timing_ms("audit_fo4_block_types", step_started);
         if !report.errors.is_empty() {
@@ -1641,10 +1650,6 @@ fn add_skyrim_naked_feet(
         report.warnings.push(format!("Skyrim body armour has no feet and {} did not load", feet_path.display()));
         return;
     };
-    let node_name = |file: &NifFile, id: usize| match file.get_block(id).and_then(|b| b.get_field("Name")) {
-        Some(NifValue::String(name)) => Some(name.trim_end_matches('\0').to_ascii_lowercase()),
-        _ => None,
-    };
     let shapes: Vec<usize> = feet
         .blocks
         .iter()
@@ -1659,35 +1664,13 @@ fn add_skyrim_naked_feet(
     if shapes.is_empty() {
         return;
     }
-    let id_map = crate::operations::copy::copy_blocks(&feet, &shapes, nif, Some(0));
+    let id_map = crate::operations::copy::copy_skinned_shapes(&feet, &shapes, nif);
     if tag_materials {
         for (&feet_id, &copied) in &id_map {
             if matches!(feet.blocks[feet_id].type_name.as_str(), "BSLightingShaderProperty" | "BSEffectShaderProperty") {
                 crate::skyrim::tag_material_name(&mut nif.blocks[copied], naked_feet_material_name(feet_id));
             }
         }
-    }
-    // Skin bones are back links the copy leaves pointing into the feet file: bind them to the
-    // armour's own bone nodes, copying the ones it lacks (the toes) under the root.
-    for &shape in &shapes {
-        let Some(skin) = field_ref(&feet.blocks[shape], "Skin").or_else(|| field_ref(&feet.blocks[shape], "Skin Instance")).map(|id| id as usize) else { continue };
-        let Some(NifValue::Array(bones)) = feet.blocks[skin].get_field("Bones").cloned() else { continue };
-        let mut mapped = Vec::with_capacity(bones.len());
-        for bone in bones {
-            let Some(source_bone) = value_ref(Some(&bone)).filter(|id| *id >= 0).map(|id| id as usize) else {
-                mapped.push(bone);
-                continue;
-            };
-            let name = node_name(&feet, source_bone);
-            let existing = nif.blocks.iter().position(|block| {
-                block.type_name.starts_with("NiNode") && name.is_some() && node_name(nif, block.block_id) == name
-            });
-            let target = existing.unwrap_or_else(|| crate::operations::copy::copy_blocks(&feet, &[source_bone], nif, Some(0))[&source_bone]);
-            mapped.push(NifValue::Ref(target as i32));
-        }
-        let new_skin = id_map[&skin];
-        nif.blocks[new_skin].set_field("Bones", NifValue::Array(mapped));
-        nif.blocks[new_skin].set_field("Skeleton Root", NifValue::Ref(0));
     }
     report.changes.push(format!(
         "Skyrim body armour: added the naked feet from {} (FO4's BODY slot hides the naked body's feet)",
@@ -1819,7 +1802,11 @@ fn rebind_translated_skin(
     let first_person = skeleton_path.to_string_lossy().to_ascii_lowercase().contains("_1stperson");
     let power_armor = options.power_armor_piece.filter(|_| legacy_head && !first_person);
     // Power armor's head is the frame's, not the converted face: the retarget moves it with the head joint.
-    if let Some(fit) = crate::tes_shield::legacy_head_fit(source_game, options.child_model).filter(|_| !first_person && power_armor.is_none()) {
+    let head_fit = match source_game {
+        "skyrimse" => crate::tes_shield::skyrim_head_part_fit(source_path),
+        _ => crate::tes_shield::legacy_head_fit(source_game, options.child_model),
+    };
+    if let Some(fit) = head_fit.filter(|_| !first_person && power_armor.is_none()) {
         let placed = crate::skin_retarget::place_legacy_head_share(nif, fit.origin, |p| fit.bake(p.map(|c| c as f32)).map(f64::from));
         if placed > 0 {
             report.changes.push(format!("{source_game} head weights -> the converted face's head frame: {placed} vertices"));
@@ -2520,15 +2507,37 @@ fn retarget_header(nif: &mut NifFile, target_game: &str, report: &mut ConvertFil
     }
     nif.header.version_packed = target_header.version_packed;
     nif.header.header_string = target_header.header_string;
+}
 
-    // The writer drops absent fields, so a field older formats lack would leave the block short and
-    // desync every later block in FO4's reader. 0 is the value the engine gives what it doesn't read.
-    for block in nif.blocks.iter_mut() {
-        match block.type_name.as_str() {
-            "BSMultiBoundNode" => set_missing(block, "Culling Mode", NifValue::UInt(0)),
-            "NiControllerSequence" => set_missing(block, "Num Anim Note Arrays", NifValue::UInt(0)),
-            _ => {}
+/// The writer drops absent fields, so a field older formats lack would leave the block short and desync every later block in
+/// FO4's reader. A block with a remainder is one the loader kept as raw bytes.
+fn complete_blocks_for_header(nif: &mut NifFile, report: &mut ConvertFileReport) {
+    let mut filled: BTreeMap<(String, &str), usize> = BTreeMap::new();
+    for block in nif.blocks.iter_mut().filter(|block| block.remainder.is_empty()) {
+        for field in crate::io::writer::fill_absent_fields(block, &nif.header, &crate::schema::SCHEMA) {
+            *filled.entry((block.type_name.clone(), field)).or_default() += 1;
         }
+    }
+    if !filled.is_empty() {
+        let detail = filled.iter().map(|((block, field), count)| format!("{block}.{field} x{count}")).collect::<Vec<_>>().join(", ");
+        report.changes.push(format!("Fields the source format lacks, at their default: {detail}"));
+    }
+}
+
+/// FO76 ships a model whose vertices are larger than their flags describe, without a valid position or bounds. Written on, the
+/// block has another size than FO4 reads.
+fn clear_fo76_shapes_with_broken_vertices(nif: &mut NifFile, report: &mut ConvertFileReport) {
+    for block in &mut nif.blocks {
+        let desc = value_u64(block.get_field("Vertex Desc")).unwrap_or(0);
+        let described = RawVertexLayout { sse: false, attributes: desc >> 44 }.stride();
+        if !is_bs_geometry_shape(block) || !shape_has_inline_geometry(block) || (desc & 0xF) as usize * 4 == described {
+            continue;
+        }
+        clear_shape_geometry_counts(block);
+        block.set_field("Vertex Data", NifValue::Array(Vec::new()));
+        block.set_field("Triangles", NifValue::Array(Vec::new()));
+        block.remainder.clear();
+        report.warnings.push(format!("Shape block {} has broken vertices in Fallout 76 and stays empty", block.block_id));
     }
 }
 
@@ -3542,7 +3551,6 @@ fn convert_no_lighting_effect(
         & (SLSF1_SPECULAR
             | SLSF1_SKINNED
             | SLSF1_VERTEX_ALPHA
-            | SLSF1_ENVIRONMENT_MAPPING
             | (1 << 15)
             | SLSF1_HAIR
             | SLSF1_DECAL
@@ -4295,7 +4303,11 @@ pub(crate) fn adopt_texture_transform_controllers(
         if controller.type_name != "NiTextureTransformController" || !transforms_base_map(controller) {
             continue;
         }
+        let folded_for_another_shape = !legacy_controller_shapes(controller).is_empty();
         tag_legacy_controller_shape(controller, shape_name);
+        if folded_for_another_shape {
+            continue;
+        }
         let key = match texture_transform_member(controller) {
             Some(0) => "u",
             Some(1) => "v",
@@ -13638,7 +13650,102 @@ mod tests {
     }
 
     #[test]
-    fn retarget_writes_the_culling_mode_fo4_reads_for_legacy_multibound_nodes() {
+    fn oblivion_animations_and_particles_come_out_named_and_at_the_fo4_size() {
+        for (version, packed, user, bs) in [((20, 0, 0, 5), 0x1400_0005, 11, 11), ((10, 2, 0, 0), 0x0A02_0000, 10, 9), ((10, 1, 0, 106), 0x0A01_006A, 10, 5)] {
+            let mut nif = NifFile::new("oblivion");
+            (nif.header.version, nif.header.version_packed) = (version, packed);
+            (nif.header.user_version, nif.header.bs_version) = (user, bs);
+            // The default root has FO4's fields only.
+            crate::io::writer::fill_absent_fields(&mut nif.blocks[0], &nif.header, &crate::schema::SCHEMA);
+            let mut add = |kind: &str, fields: Vec<(&str, NifValue)>| {
+                let id = nif.add_block(kind, None);
+                for (name, value) in fields {
+                    nif.blocks[id].set_field(name, value);
+                }
+                NifValue::Ref(id as i32)
+            };
+            let refs = |ids: &[&NifValue]| NifValue::Array(ids.iter().map(|id| (*id).clone()).collect());
+            let text = |value: &str| NifValue::String(value.to_string());
+            let lid = add("NiNode", vec![("Name", text("Lid"))]);
+            let interpolator = add("NiTransformInterpolator", vec![]);
+            let palette = NifValue::Struct(IndexMap::from([("Palette".to_string(), text("Lid\0NiTransformController\0"))]));
+            let palette = add("NiStringPalette", vec![("Palette", palette)]);
+            // Each version writes its own form of the two fields: "Manager Controlled" or flags, names or palette offsets.
+            let managed = ("Manager Controlled", NifValue::Bool(true));
+            let blend = add("NiBlendTransformInterpolator", vec![("Flags", NifValue::UInt(1)), managed.clone()]);
+            let flags = NifValue::UInt(if packed < 0x0A02_0000 { 0xC } else { 0x2C });
+            let controller = add("NiTransformController", vec![("Flags", flags), managed, ("Interpolator", blend)]);
+            let entry = NifValue::Struct(IndexMap::from([
+                ("Interpolator".to_string(), interpolator),
+                ("Controller".to_string(), controller),
+                ("Node Name".to_string(), text("Lid")),
+                ("Controller Type".to_string(), text("NiTransformController")),
+                ("String Palette".to_string(), palette.clone()),
+                ("Node Name Offset".to_string(), NifValue::UInt(0)),
+                ("Property Type Offset".to_string(), NifValue::UInt(u32::MAX.into())),
+                ("Controller Type Offset".to_string(), NifValue::UInt(4)),
+                ("Controller ID Offset".to_string(), NifValue::UInt(u32::MAX.into())),
+                ("Interpolator ID Offset".to_string(), NifValue::UInt(u32::MAX.into())),
+            ]));
+            let sequence = add("NiControllerSequence", vec![
+                ("Name", text("Open")), ("Num Controlled Blocks", NifValue::UInt(1)), ("Controlled Blocks", NifValue::Array(vec![entry])), ("String Palette", palette),
+            ]);
+            let manager = add("NiControllerManager", vec![("Num Controller Sequences", NifValue::UInt(1)), ("Controller Sequences", refs(&[&sequence]))]);
+            let modifiers = ["NiPSysBoxEmitter", "NiPSysGrowFadeModifier", "NiPSysGravityModifier"].map(|kind| add(kind, vec![]));
+            let data = add("NiPSysData", vec![]);
+            let system = add("NiParticleSystem", vec![
+                ("Name", text("Smoke")), ("Data", data), ("Num Modifiers", NifValue::UInt(3)), ("Modifiers", refs(&modifiers.each_ref())),
+            ]);
+            let root = add("NiNode", vec![
+                ("Name", text("Chest")), ("Controller", manager), ("Num Children", NifValue::UInt(2)), ("Children", refs(&[&lid, &system])),
+            ]);
+            nif.header.footer_roots = vec![value_ref(Some(&root)).unwrap()];
+
+            let temp = tempfile::tempdir().unwrap();
+            let (source, output) = (temp.path().join("chest.nif"), temp.path().join("chest-fo4.nif"));
+            std::fs::write(&source, nif.to_bytes().unwrap()).unwrap();
+            let report = convert_nif_file(&source, &output, "oblivion", "fo4", None, &ConvertFileOptions::default()).unwrap();
+            assert!(report.supported && report.errors.is_empty(), "{:?}", report.errors);
+            let bytes = std::fs::read(&output).unwrap();
+            assert_eq!(crate::fo4_layout::faults(&bytes).unwrap(), Vec::<String>::new(), "{version:?}");
+            let converted = NifFile::from_bytes(&bytes, None).unwrap();
+            let block = |kind: &str| converted.blocks.iter().find(|block| block.type_name == kind).unwrap_or_else(|| panic!("{kind} {version:?}"));
+            for (kind, size) in [("NiPSysGrowFadeModifier", 29), ("NiPSysGravityModifier", 50), ("NiBlendTransformInterpolator", 6)] {
+                assert_eq!(converted.header.block_sizes[block(kind).block_id], size, "{kind} {version:?}");
+            }
+            assert_eq!(value_u64(block("NiTransformController").get_field("Flags")), Some(0x2C), "driven by the manager {version:?}");
+            assert_eq!(block("NiPSysGrowFadeModifier").get_field("Base Scale"), Some(&NifValue::Float(0.0)), "particles shrink to nothing, as in Oblivion");
+            let NifValue::Struct(entry) = &value_array(block("NiControllerSequence").get_field("Controlled Blocks"))[0] else { panic!() };
+            assert_eq!((&entry["Node Name"], &entry["Controller Type"]), (&text("Lid"), &text("NiTransformController")));
+            assert_eq!((&entry["Property Type"], &entry["Interpolator ID"]), (&NifValue::Null, &NifValue::Null), "{version:?}");
+        }
+    }
+
+    #[test]
+    fn fo76_sky_shaders_get_fo4_flags_and_broken_shapes_come_out_empty() {
+        let mut nif = NifFile::new("fo4");
+        let sky = nif.add_block("BSSkyShaderProperty", None);
+        nif.blocks[sky].fields.retain(|name, _| !name.starts_with("Shader Flags"));
+        let shape = nif.add_block("BSTriShape", None);
+        for (field, value) in [("Vertex Desc", 0x41B << 44 | 9), ("Num Vertices", 1), ("Num Triangles", 0), ("Data Size", 36)] {
+            nif.blocks[shape].set_field(field, NifValue::UInt(value));
+        }
+        nif.blocks[shape].set_field("Vertex Data", NifValue::Bytes(vec![0; 28]));
+        nif.blocks[shape].remainder = vec![0; 8];
+
+        clear_fo76_shapes_with_broken_vertices(&mut nif, &mut ConvertFileReport::default());
+        complete_blocks_for_header(&mut nif, &mut ConvertFileReport::default());
+
+        let bytes = nif.to_bytes().unwrap();
+        assert_eq!(crate::fo4_layout::faults(&bytes).unwrap(), Vec::<String>::new());
+        let reloaded = NifFile::from_bytes(&bytes, None).unwrap();
+        let flags = |field| value_u64(reloaded.blocks[sky].get_field(field));
+        assert_eq!((flags("Shader Flags 1"), flags("Shader Flags 2")), (Some(0x8000_0000), Some(0x21)));
+        assert_eq!(value_u64(reloaded.blocks[shape].get_field("Num Vertices")), Some(0));
+    }
+
+    #[test]
+    fn legacy_multibound_nodes_get_the_culling_mode_fo4_reads() {
         let mut nif = NifFile::new("fo4");
         let root_fields = nif.blocks[0].fields.clone();
         let node = nif.add_block("BSMultiBoundNode", Some(root_fields));
@@ -13649,7 +13756,7 @@ mod tests {
             NifFile::from_bytes(&bytes, None).unwrap().header.block_sizes[node]
         };
 
-        retarget_header(&mut nif, "fo4", &mut ConvertFileReport::default());
+        complete_blocks_for_header(&mut nif, &mut ConvertFileReport::default());
 
         let reloaded = NifFile::from_bytes(&nif.to_bytes().unwrap(), None).unwrap();
         assert_eq!(reloaded.header.block_sizes[node], short_size + 4);
@@ -17335,6 +17442,19 @@ mod tests {
     }
 
     #[test]
+    fn no_lighting_effect_drops_the_reflection_it_names_no_cubemap_for() {
+        let mut nif = NifFile::new("fnv");
+        let mut shader = NifBlock::new(0, "BSShaderNoLightingProperty");
+        shader.set_field("Shader Flags", NifValue::UInt(SLSF1_SPECULAR | SLSF1_ENVIRONMENT_MAPPING | SLSF1_ZBUFFER_TEST));
+        let effect = convert_no_lighting_effect(&mut nif, &shader, None, false);
+        let effect = &nif.blocks[effect];
+        assert_eq!(string_field(effect, "Env Map Texture").as_deref(), Some(""));
+        for field in ["Shader Flags 1", "Shader Flags 1:FO4"] {
+            assert_eq!(value_u64(effect.fields.get(field)), Some(SLSF1_SPECULAR | SLSF1_ZBUFFER_TEST), "{field}");
+        }
+    }
+
+    #[test]
     fn oblivion_emissive_particle_colors_use_the_unlit_effect_shader() {
         let mut nif = NifFile::new("oblivion");
         assert!(should_defer_legacy_source_rig_ragdoll(&nif, "oblivion", "fo4", crate::skin::LegacySkinPolicy::PreserveSourceRig));
@@ -17543,19 +17663,62 @@ mod tests {
     }
 
     #[test]
-    fn oblivion_shared_texturing_splits_per_depth_state() {
+    fn oblivion_skin_in_a_garment_takes_the_wearers_skin_tint() {
+        let shader_type = |material: &str, skinned: bool| {
+            let mut nif = NifFile::new("oblivion");
+            let texture = nif.add_block("NiSourceTexture", None);
+            nif.blocks[texture].set_field("File Name", NifValue::String("textures/characters/imperial/male/handmale.dds".into()));
+            let shader = nif.add_block("NiTexturingProperty", None);
+            nif.blocks[shader].set_field("Base Texture", NifValue::Struct([("Source".into(), NifValue::Ref(texture as i32))].into_iter().collect()));
+            let property = nif.add_block("NiMaterialProperty", None);
+            nif.blocks[property].set_field("Name", NifValue::String(material.into()));
+            let skin = nif.add_block("NiSkinInstance", None);
+            let shape = nif.add_block("NiTriShape", None);
+            nif.blocks[shape].set_field("Properties", NifValue::Array([shader, property].map(|id| NifValue::Ref(id as i32)).to_vec()));
+            nif.blocks[shape].set_field("Skin Instance", NifValue::Ref(if skinned { skin as i32 } else { -1 }));
+            crate::tes_shield::prepare_oblivion(&mut nif, false, None).unwrap();
+            let source = nif.blocks[shader].clone();
+            let lit = convert_pp_lighting(&mut nif, &source);
+            value_u64(nif.blocks[lit].get_field("Shader Type"))
+        };
+        assert_eq!(shader_type("skin", true), Some(BSLSP_SHADER_TYPE_SKIN_TINT));
+        assert_eq!(shader_type("Skin", true), Some(BSLSP_SHADER_TYPE_SKIN_TINT), "vanilla spells it both ways");
+        assert_eq!(shader_type("Pants", true), Some(0), "cloth keeps its own colour");
+        assert_eq!(shader_type("skin", false), Some(0), "a severed finger has no wearer");
+    }
+
+    #[test]
+    fn oblivion_shapes_sharing_one_texturing_each_get_their_own_shader() {
         let mut nif = NifFile::new("oblivion");
         let texture = nif.add_block("NiSourceTexture", None);
         nif.blocks[texture].set_field("File Name", NifValue::String("textures/rock.dds".into()));
+        let uv = |u: f64, v: f64| NifValue::Struct([("u".into(), NifValue::Float(u)), ("v".into(), NifValue::Float(v))].into_iter().collect());
+        let key = NifValue::Struct([("Value".into(), NifValue::Float(0.25))].into_iter().collect());
+        let data = nif.add_block("NiFloatData", None);
+        nif.blocks[data].set_field("Data", NifValue::Struct([("Keys".into(), NifValue::Array(vec![key]))].into_iter().collect()));
+        let interpolator = nif.add_block("NiFloatInterpolator", None);
+        nif.blocks[interpolator].set_field("Data", NifValue::Ref(data as i32));
+        let scroll = nif.add_block("NiTextureTransformController", None);
+        nif.blocks[scroll].set_field("Operation", NifValue::String("TT_TRANSLATE_U".into()));
+        nif.blocks[scroll].set_field("Interpolator", NifValue::Ref(interpolator as i32));
         let shader = nif.add_block("NiTexturingProperty", None);
-        nif.blocks[shader].set_field("Base Texture", NifValue::Struct([("Source".into(), NifValue::Ref(texture as i32))].into_iter().collect()));
+        nif.blocks[shader].set_field("Controller", NifValue::Ref(scroll as i32));
+        nif.blocks[shader].set_field("Base Texture", NifValue::Struct([
+            ("Source".into(), NifValue::Ref(texture as i32)),
+            ("Has Texture Transform".into(), NifValue::Bool(true)),
+            ("Translation".into(), uv(0.0, 0.0)),
+            ("Scale".into(), uv(4.0, 4.0)),
+            ("Transform Method".into(), NifValue::UInt(1)),
+            ("Center".into(), uv(0.0, 0.0)),
+        ].into_iter().collect()));
         let depth = nif.add_block("NiZBufferProperty", None);
         nif.blocks[depth].set_field("Flags", NifValue::UInt(1));
         nif.blocks[depth].set_field("Function", NifValue::UInt(3));
-        let plain = nif.add_block("NiTriShape", None);
-        nif.blocks[plain].set_field("Properties", NifValue::Array(vec![NifValue::Ref(shader as i32)]));
-        let no_write = nif.add_block("NiTriShape", None);
-        nif.blocks[no_write].set_field("Properties", NifValue::Array(vec![NifValue::Ref(shader as i32), NifValue::Ref(depth as i32)]));
+        for (name, properties) in [("Rock:0", vec![shader]), ("Rock:1", vec![shader]), ("NoWrite", vec![shader, depth])] {
+            let shape = nif.add_block("NiTriShape", None);
+            nif.blocks[shape].set_field("Name", NifValue::String(name.into()));
+            nif.blocks[shape].set_field("Properties", NifValue::Array(properties.into_iter().map(|id| NifValue::Ref(id as i32)).collect()));
+        }
         crate::tes_shield::prepare_oblivion(&mut nif, true, None).unwrap();
         // Removing the NiZBufferProperty renumbers blocks, so the shapes are found by type.
         let shapes: Vec<_> = nif.blocks.iter().filter(|block| block.type_name == "NiTriShape").collect();
@@ -17564,7 +17727,13 @@ mod tests {
             assert_eq!(shader.type_name, "BSShaderPPLightingProperty");
             value_u64(shader.get_field("Shader Flags 2")).unwrap() & 1
         };
-        assert_eq!((depth_write(shapes[0]), depth_write(shapes[1])), (1, 0));
+        assert_eq!(shapes.iter().map(|shape| depth_write(shape)).collect::<Vec<_>>(), [1, 1, 0]);
+        let shaders = shapes.iter().map(|shape| value_array(shape.get_field("Properties"))[0].as_i64()).collect::<HashSet<_>>();
+        assert_eq!(shaders.len(), 3);
+        // The shared scroll knows every shape and its keys are scaled once.
+        assert_eq!(legacy_controller_shapes(&nif.blocks[scroll]), ["Rock:0", "Rock:1", "NoWrite"]);
+        let Some(NifValue::Struct(data)) = nif.blocks[data].get_field("Data") else { panic!("scroll keys") };
+        assert_eq!(value_array(data.get("Keys"))[0], NifValue::Struct([("Value".into(), NifValue::Float(1.0))].into_iter().collect()));
     }
 
     #[test]
@@ -18736,6 +18905,53 @@ mod tests {
     /// FO76 temp-ground placeholder material references survive conversion unchanged (not retargeted to FO4 DirtPath01); the
     /// mesh then uses the converted forestrocks01 material that `material_source_overrides` emits at the temp_groundtexture01
     /// output path.
+    #[test]
+    fn skyrim_hair_moves_onto_fo4s_head_bone_and_bodies_and_helmets_stay() {
+        const SKYRIM_HEAD: [f32; 3] = [0.0, -1.5475, 120.3436];
+        const FO4_HEAD: [f32; 3] = [0.0, -0.8818, 120.8437];
+        let add = |a: [f32; 3], b: [f32; 3]| -> [f32; 3] { std::array::from_fn(|k| a[k] + b[k]) };
+        let head_bone = |nif: &mut NifFile, at: [f32; 3]| {
+            let bone = nif.add_block("NiNode", None);
+            nif.blocks[bone].set_field("Name", NifValue::String("HEAD".into()));
+            nif.blocks[bone].set_field("Translation", NifValue::Vec3(at));
+            nif.blocks[bone].set_field("Scale", NifValue::Float(1.0));
+            nif.header.footer_roots = vec![bone as i32];
+            bone
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let skeleton_path = temp.path().join("skeleton.nif");
+        let mut skeleton = NifFile::new("fo4");
+        head_bone(&mut skeleton, FO4_HEAD);
+        skeleton.save(Some(skeleton_path.clone())).unwrap();
+        let options = ConvertFileOptions { target_skeleton: Some(skeleton_path), ..Default::default() };
+
+        let raw = [1.0, 6.0, 8.0];
+        let placed = |source: &str| {
+            let mut nif = NifFile::new("fo4");
+            let bone = head_bone(&mut nif, SKYRIM_HEAD);
+            let skin = nif.add_block("BSSkin::Instance", None);
+            nif.blocks[skin].set_field("Bones", NifValue::Array(vec![NifValue::Ref(bone as i32)]));
+            let shape = nif.add_block("BSTriShape", None);
+            nif.blocks[shape].set_field("Skin", NifValue::Ref(skin as i32));
+            nif.blocks[shape].set_field("Vertex Data", NifValue::Array(vec![NifValue::Struct(IndexMap::from([
+                ("Vertex".to_string(), NifValue::Vec3(add(raw, SKYRIM_HEAD))),
+                ("Bone Weights".to_string(), NifValue::Array(vec![NifValue::Float(1.0)])),
+                ("Bone Indices".to_string(), NifValue::Array(vec![NifValue::UInt(0)])),
+            ]))]));
+            let mut report = ConvertFileReport::default();
+            rebind_translated_skin(&mut nif, Path::new(source), &options, &mut report, "skyrimse");
+            assert!(report.warnings.is_empty(), "{source}: {:?}", report.warnings);
+            crate::operations::access::vertex_positions(&nif.blocks[shape]).unwrap()[0]
+        };
+        let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3);
+        for part in [r"meshes\actors\character\Character Assets\Hair\Male\Hair01.nif", "meshes/actors/character/character assets/beards/beard01.nif", "meshes/actors/character/character assets/faceparts/malebrows.nif", "meshes/actors/dlc01/character/hair/hair.nif"] {
+            assert!(close(placed(part), add(raw, FO4_HEAD)), "{part}: {:?}", placed(part));
+        }
+        for other in ["meshes/actors/character/character assets/malebody_1.nif", "meshes/armor/iron/male/helmet.nif"] {
+            assert!(close(placed(other), add(raw, SKYRIM_HEAD)), "{other}: {:?}", placed(other));
+        }
+    }
+
     #[test]
     fn fo76_temp_ground_material_is_preserved_not_retargeted() {
         let tmp_guard = tempfile::tempdir().unwrap();

@@ -40,7 +40,6 @@ const SMALL_GROUP_BIT: u32 = 0x4000_0000;
 const SMALL_RADIUS: f32 = 100.0;
 /// CK's surface for a LAND without heights (as in previs scenes).
 const FLAT_LAND_HEIGHT: f32 = -2048.0;
-const WORLD_PARENT_USE_LAND: u16 = 0x0001;
 /// Base subrecords with a verified-irrelevant or absent effect on combining.
 /// `MNAM` (distant-LOD meshes) is carried by bases retail combines freely;
 /// CK 1.11.240 combined every reference to a base carrying `NVNM`.
@@ -178,12 +177,7 @@ fn land_minimum(context: &Context, plugin: &Plugin, cell_form_id: u32, grid: (i3
         let world = plugin.cells.get(&cell_form_id).and_then(|t| t.world).and_then(|w| plugin.record(w));
         if let Some(world) = world {
             let subrecords = plugin.subrecords_at(&world)?;
-            let uses_parent_land = subrecords
-                .first(b"PNAM")
-                .and_then(|d| d.first().copied())
-                .is_some_and(|flags| flags as u16 & WORLD_PARENT_USE_LAND != 0);
-            let parent = subrecords.first(b"WNAM").and_then(|d| read_u32(d, 0)).filter(|_| uses_parent_land);
-            if let Some((parent_plugin, parent_world)) = parent.and_then(|raw| context.load_order.resolve(plugin, raw)) {
+            if let Some((parent_plugin, parent_world)) = records::land_parent(&subrecords).and_then(|raw| context.load_order.resolve(plugin, raw)) {
                 if let [parent_cell] = parent_plugin.cells_at(parent_world.form_id, grid.0, grid.1) {
                     found = land_of(parent_plugin, *parent_cell).map(|land| (parent_plugin, land));
                 }

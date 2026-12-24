@@ -90,6 +90,7 @@ pub enum Op {
 
     Coerce(u32),
     CoerceAny,
+    ConvertD,
 
     Negate,
     Not,
@@ -179,6 +180,7 @@ impl Op {
             Op::NewClass(_) => 0x58,
             Op::Coerce(_) => 0x80,
             Op::CoerceAny => 0x82,
+            Op::ConvertD => 0x75,
             Op::Negate => 0x90,
             Op::Not => 0x96,
             Op::Add => 0xA0,
@@ -234,7 +236,7 @@ impl Op {
             Op::HasNext2(..) => 1,
             Op::Nop | Op::Label | Op::PopScope | Op::Jump(_) | Op::ReturnVoid | Op::Kill(_) => 0,
             // Unary and coercion operators replace the value in place.
-            Op::Coerce(_) | Op::CoerceAny | Op::Negate | Op::Not => 0,
+            Op::Coerce(_) | Op::CoerceAny | Op::ConvertD | Op::Negate | Op::Not => 0,
             // Binary operators pop both operands and push one result.
             Op::Add
             | Op::Subtract
@@ -377,6 +379,7 @@ impl Op {
             | Op::ReturnVoid
             | Op::ReturnValue
             | Op::CoerceAny
+            | Op::ConvertD
             | Op::Negate
             | Op::Not
             | Op::Add
@@ -549,6 +552,7 @@ impl CodeBuilder {
                 | Op::ReturnVoid
                 | Op::ReturnValue
                 | Op::CoerceAny
+                | Op::ConvertD
                 | Op::Negate
                 | Op::Not
                 | Op::Add

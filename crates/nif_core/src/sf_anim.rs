@@ -28,6 +28,8 @@ const ANIMATED_NODE_FLAG: u64 = 0x80;
 pub struct SfAnimationSource {
     pub rig: String,
     pub animations: String,
+    /// Its graph opens and closes the model.
+    pub open_close: bool,
 }
 
 pub(crate) struct Clip {
@@ -57,8 +59,14 @@ fn under(root: &Path, rel: &str) -> PathBuf {
     rel.split(['\\', '/']).filter(|part| !part.is_empty()).fold(root.to_path_buf(), |path, part| path.join(part))
 }
 
-fn sequence_name(tag: &str) -> (String, bool) {
-    if tag.eq_ignore_ascii_case("idle") { (LOOP_SEQUENCE.to_string(), true) } else { (tag.to_string(), false) }
+/// An open-close graph also accepts `StateA_Play` and `StateB_Play` as its opening and closing clips.
+fn sequence_name(tag: &str, open_close: bool) -> (String, bool) {
+    match tag.to_ascii_lowercase().as_str() {
+        "idle" => (LOOP_SEQUENCE.to_string(), true),
+        "statea_play" if open_close => ("Open".to_string(), false),
+        "stateb_play" if open_close => ("Close".to_string(), false),
+        _ => (tag.to_string(), false),
+    }
 }
 
 /// The clips and the nodes they move, or `None` when no moving track names a node of `nif`. A rig bone binds to the node
@@ -82,7 +90,7 @@ pub(crate) fn load(nif_path: &Path, nif: &NifFile, root: usize, source: &SfAnima
     for afx_path in afx_paths {
         let text = source_vfs::read_to_string(&afx_path).map_err(|e| format!("sf animation: {}: {e}", afx_path.display()))?;
         let afx = parse_afx_str(&text).map_err(|e| format!("sf animation: {}: {e}", afx_path.display()))?;
-        let (name, looping) = sequence_name(&afx.tag);
+        let (name, looping) = sequence_name(&afx.tag, source.open_close);
         if name.is_empty() || clips.iter().any(|clip| clip.name.eq_ignore_ascii_case(&name)) {
             continue;
         }
@@ -335,6 +343,13 @@ mod tests {
         let manager = back.blocks.iter().find(|b| b.type_name == "NiControllerManager").unwrap();
         assert!(matches!(manager.get_field("Controller Sequences"), Some(NifValue::Array(s)) if s.len() == 2));
         assert!(matches!(back.blocks[root].get_field("Controller"), Some(NifValue::Ref(id)) if back.blocks[*id as usize].type_name == "NiControllerManager"));
+    }
+
+    #[test]
+    fn only_an_open_close_graph_names_its_state_clips_open_and_close() {
+        assert_eq!(sequence_name("StateA_Play", true).0, "Open");
+        assert_eq!(sequence_name("StateB_Play", true).0, "Close");
+        assert_eq!(sequence_name("StateA_Play", false).0, "StateA_Play");
     }
 
 }

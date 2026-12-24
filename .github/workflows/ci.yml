@@ -28,4 +28,8 @@ jobs:
         run: cargo build --locked --workspace --all-targets
       # Tests that need game files or recorded goldens skip: MK_PARITY_DIR and *_EXTRACTED_DIR are never set here.
       - name: Test
+        env:
+          # The default temp folder has a short 8.3 name (RUNNER~1), which path comparisons do not match.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: cargo test --locked --workspace --no-fail-fast

@@ -879,7 +879,7 @@ fn structure_block(
                 continue;
             }
         }
-        if instr.opcode == 0x2f && compat.on && instr.args.len() == 6 {
+        if instr.opcode == 0x2f && (compat.on || compat.fusion.is_some()) && instr.args.len() == 6 {
             result.extend(matching_structs_loop(&instr.args, i, types));
         } else if let Some(stmt) = instruction(instr, types, compat)? {
             result.push(stmt);
@@ -1621,6 +1621,20 @@ fn adapt_starfield_event(event: &str, params: &mut Vec<Parameter>, body: &mut Ve
     *body = locals;
 }
 
+/// Fallout 4 refuses a script whose state handles an event that neither the empty state nor the engine type declares.
+fn declare_state_events(script: &mut ScriptNode) {
+    for name in ["OnDestroyed", "OnScanned", "OnShipLanding"] {
+        let is = |event: &&EventDef| event.name.eq_ignore_ascii_case(name);
+        if script.events.iter().any(|event| is(&event)) {
+            continue;
+        }
+        if let Some(event) = script.states.iter().flat_map(|state| &state.events).find(is) {
+            let declaration = EventDef { name: event.name.clone(), params: event.params.clone(), pos: P, ..Default::default() };
+            script.events.push(declaration);
+        }
+    }
+}
+
 const STORY_SCRIPT_EVENT: &str = "OnStoryScript";
 
 /// Where a Starfield story event parameter comes from in FO4's `OnStoryScript`.
@@ -2017,6 +2031,9 @@ pub fn decompile(pex: &PexFilePayload, options: &DecompileOptions) -> Result<Scr
         } else {
             script.states.push(converted);
         }
+    }
+    if options.starfield_events {
+        declare_state_events(&mut script);
     }
     restore_custom_events(&mut script, &members, compat.namespace);
     script.name = compat.rename(std::mem::take(&mut script.name));

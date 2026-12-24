@@ -1,4 +1,8 @@
 use crate::btd::{BtdError, BtdFile, CellTextureSet};
+use crate::land_fit::{
+    FO4_LAND_VERTS, LandLayer, LandRim, agree_land_rims, land_quadrant_position, normalize_land_layers,
+    put_land_base_first, retain_fo4_land_layers,
+};
 use rayon::prelude::*;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -173,7 +177,6 @@ pub struct RequiredLtexCollectProfile {
 pub struct QuadrantBlend {
     pub base_source_ltex_object_id: u32,
     pub alpha_source_ltex_object_ids: Vec<u32>,
-    pub alpha_vtxt: Vec<Vec<u8>>,
     pub dropped_source_ltex_object_ids: Vec<u32>,
 }
 
@@ -508,16 +511,10 @@ impl GlobalLandscapeBlend {
                 .then_with(|| total_of(&totals, *right).cmp(&total_of(&totals, *left)))
                 .then_with(|| left.cmp(right))
         });
-        let alpha_vtxt = encode_alpha_vtxt(
-            &quadrant_weights,
-            retained.base_source_ltex_object_id,
-            &alpha_source_ltex_object_ids,
-        )?;
 
         Ok(Some(QuadrantBlend {
             base_source_ltex_object_id: retained.base_source_ltex_object_id,
             alpha_source_ltex_object_ids,
-            alpha_vtxt,
             dropped_source_ltex_object_ids: retained.dropped_source_ltex_object_ids,
         }))
     }
@@ -550,6 +547,63 @@ impl GlobalLandscapeBlend {
             .vertices
             .get(global_y * self.width + global_x)
             .expect("validated global blend vertex index"))
+    }
+}
+
+/// Every quadrant's LAND layers: of the textures its `.btd4` layers keep, the four FO4 draws, agreeing with the
+/// quadrants around it along their shared edges.
+pub struct NativeLand<'a> {
+    blend: &'a GlobalLandscapeBlend,
+    grassy_source_ltex_object_ids: HashSet<u32>,
+    rims: HashMap<(i32, i32), LandRim<u32>>,
+}
+
+impl<'a> NativeLand<'a> {
+    pub fn new(blend: &'a GlobalLandscapeBlend, grassy_source_ltex_object_ids: HashSet<u32>) -> Result<Self, String> {
+        let mut land = Self { blend, grassy_source_ltex_object_ids, rims: HashMap::new() };
+        let cells = |vertices: usize| (vertices - 1) / LAND_CELL_INTERVALS;
+        land.rims = all_quadrant_keys(blend.min_cell_x, blend.min_cell_y, cells(blend.width), cells(blend.height))
+            .into_par_iter()
+            .map(|(x, y, quadrant)| {
+                let layers = land.quadrant_layers(x, y, quadrant)?;
+                Ok((land_quadrant_position(x, y, usize::from(quadrant)), LandRim::of(&layers, |id| *id)))
+            })
+            .collect::<Result<_, String>>()?;
+        Ok(land)
+    }
+
+    /// The layers of a cell's four quadrants by source LTEX object id, BTXT first; none where the source paints nothing.
+    pub fn cell_layers(&self, cell_x: i32, cell_y: i32) -> Result<[Vec<LandLayer<u32>>; 4], String> {
+        let mut quadrants = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        for (quadrant, layers) in quadrants.iter_mut().enumerate() {
+            *layers = self.quadrant_layers(cell_x, cell_y, quadrant as u8)?;
+        }
+        agree_land_rims(&mut quadrants, (cell_x, cell_y), |id| *id, |position| self.rims.get(&position));
+        Ok(quadrants)
+    }
+
+    fn quadrant_layers(&self, cell_x: i32, cell_y: i32, quadrant: u8) -> Result<Vec<LandLayer<u32>>, String> {
+        let Some(kept) = self.blend.serialize_quadrant(cell_x, cell_y, quadrant)? else {
+            return Ok(Vec::new());
+        };
+        let mut layers: Vec<LandLayer<u32>> = std::iter::once(kept.base_source_ltex_object_id)
+            .chain(kept.alpha_source_ltex_object_ids)
+            .map(|head| LandLayer { head, weights: vec![0.0; FO4_LAND_VERTS] })
+            .collect();
+        for vertex in 0..FO4_LAND_VERTS {
+            let (row, column) = (vertex / LAND_QUADRANT_VERTICES, vertex % LAND_QUADRANT_VERTICES);
+            for &(id, weight) in self.blend.quadrant_vertex_weights(cell_x, cell_y, quadrant, row, column)? {
+                if let Some(layer) = layers.iter_mut().find(|layer| layer.head == id) {
+                    layer.weights[vertex] = weight.max(0.0);
+                }
+            }
+        }
+        normalize_land_layers(&mut layers);
+        retain_fo4_land_layers(&mut layers, |id| self.grassy_source_ltex_object_ids.contains(id));
+        let total = |layer: &LandLayer<u32>| layer.weights.iter().sum::<f32>();
+        let heaviest = (0..layers.len()).rev().max_by(|&a, &b| total(&layers[a]).total_cmp(&total(&layers[b])));
+        put_land_base_first(&mut layers, heaviest.expect("a serialized quadrant keeps a texture"));
+        Ok(layers)
     }
 }
 
@@ -1325,94 +1379,6 @@ fn quadrant_global_origin(min_cell_x: i32, min_cell_y: i32, key: QuadrantKey) ->
         cell_offset_x * LAND_CELL_INTERVALS + qx * LAND_QUADRANT_INTERVALS,
         cell_offset_y * LAND_CELL_INTERVALS + qy * LAND_QUADRANT_INTERVALS,
     )
-}
-
-fn encode_alpha_vtxt(
-    quadrant_weights: &QuantizedQuadrant,
-    base_source_ltex_object_id: u32,
-    alpha_source_ltex_object_ids: &[u32],
-) -> Result<Vec<Vec<u8>>, String> {
-    let mut per_slot = vec![Vec::new(); alpha_source_ltex_object_ids.len()];
-    let mut retained_source_ltex_object_ids =
-        Vec::with_capacity(alpha_source_ltex_object_ids.len() + 1);
-    retained_source_ltex_object_ids.push(base_source_ltex_object_id);
-    retained_source_ltex_object_ids.extend_from_slice(alpha_source_ltex_object_ids);
-    let mut values = Vec::with_capacity(retained_source_ltex_object_ids.len());
-    let mut normalized_weights = vec![0u8; retained_source_ltex_object_ids.len()];
-
-    for row in 0..LAND_QUADRANT_VERTICES {
-        for column in 0..LAND_QUADRANT_VERTICES {
-            let position = row * LAND_QUADRANT_VERTICES + column;
-            let weights = quadrant_weights.vertex(position);
-            let retained_weight_total = retained_source_ltex_object_ids
-                .iter()
-                .map(|id| u16::from(vertex_byte(weights, *id)))
-                .sum::<u16>();
-            if retained_weight_total == 0 {
-                continue;
-            }
-
-            values.clear();
-            values.extend(
-                retained_source_ltex_object_ids
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(retained_index, id)| {
-                        let byte = vertex_byte(weights, *id);
-                        (byte > 0).then(|| {
-                            let numerator = u16::from(byte) * 255;
-                            let floor = (numerator / retained_weight_total) as u8;
-                            let remainder = numerator % retained_weight_total;
-                            (retained_index, *id, floor, remainder)
-                        })
-                    }),
-            );
-            if values.is_empty() {
-                continue;
-            }
-
-            let floor_sum: u16 = values
-                .iter()
-                .map(|(_, _, floor, _)| u16::from(*floor))
-                .sum();
-            let mut remaining = (255 - floor_sum.min(255)) as usize;
-            values.sort_by(|left, right| right.3.cmp(&left.3).then_with(|| left.1.cmp(&right.1)));
-            for (_retained_index, _id, byte, _remainder) in values.iter_mut() {
-                if remaining == 0 {
-                    break;
-                }
-                if *byte < u8::MAX {
-                    *byte += 1;
-                    remaining -= 1;
-                }
-            }
-            normalized_weights.fill(0);
-            for &(retained_index, _id, byte, _frac) in &values {
-                normalized_weights[retained_index] = byte;
-            }
-
-            let position = position as u16;
-            let mut prefix_weight = u16::from(normalized_weights[0]);
-            for (retained_index, &weight) in normalized_weights.iter().enumerate().skip(1) {
-                prefix_weight += u16::from(weight);
-                if weight == 0 {
-                    continue;
-                }
-                let slot = retained_index - 1;
-                let numerator = u32::from(weight) * 255;
-                let alpha_byte =
-                    ((numerator + u32::from(prefix_weight) / 2) / u32::from(prefix_weight)) as u8;
-                if alpha_byte == 0 {
-                    continue;
-                }
-                per_slot[slot].extend_from_slice(&position.to_le_bytes());
-                per_slot[slot].push(0);
-                per_slot[slot].push(0);
-                per_slot[slot].extend_from_slice(&(f32::from(alpha_byte) / 255.0).to_le_bytes());
-            }
-        }
-    }
-    Ok(per_slot)
 }
 
 pub(crate) trait VertexWeightSource {
@@ -2203,66 +2169,48 @@ mod tests {
         }
     }
 
+    fn drawn(layers: &[LandLayer<u32>], vertex: usize) -> Vec<(u32, f32)> {
+        let mut weights: Vec<_> = layers.iter().map(|layer| (layer.head, layer.weights[vertex])).filter(|(_, weight)| *weight > 0.0).collect();
+        weights.sort_by_key(|(id, _)| *id);
+        weights
+    }
+
     #[test]
-    fn quadrant_alpha_layers_reconstruct_vertex_weights() {
-        {
-            let width = LAND_CELL_INTERVALS + 1;
-            let height = LAND_CELL_INTERVALS + 1;
-            let mut vertices = vec![HashMap::new(); width * height];
-            vertices[0] = (1..=MAX_TEXTURES_PER_QUADRANT as u32).map(|id| (id, 1.0)).collect();
-            let expected = quantize_vertex_weights_to_bytes(&vertices[0]);
-            let blend = GlobalLandscapeBlend::from_vertices(0, 0, 1, 1, vertices);
+    fn native_land_weights_add_up_to_the_source_blend() {
+        let mut vertices = vec![HashMap::new(); (LAND_CELL_INTERVALS + 1) * (LAND_CELL_INTERVALS + 1)];
+        let source = [(1, 0.125), (2, 0.25), (3, 0.25), (4, 0.375)];
+        vertices[2 * (LAND_CELL_INTERVALS + 1) + 5] = weights(&source);
+        let blend = GlobalLandscapeBlend::from_vertices(0, 0, 1, 1, vertices);
+        let quadrants = NativeLand::new(&blend, HashSet::new()).unwrap().cell_layers(0, 0).unwrap();
+        assert_eq!(drawn(&quadrants[0], 2 * 17 + 5), source);
+        assert!(quadrants[1].is_empty(), "the source paints nothing there");
+    }
 
-            let quad = blend.serialize_quadrant(0, 0, 0).unwrap().unwrap();
-
-            assert_eq!(quad.alpha_source_ltex_object_ids.len(), MAX_TEXTURES_PER_QUADRANT - 1);
-            assert!(quad.alpha_vtxt.iter().all(|vtxt| !vtxt.is_empty()));
-            assert!(quad.dropped_source_ltex_object_ids.is_empty());
-            let actual = effective_bytes(&quad, 0);
-            for (id, expected_byte) in expected {
-                assert!(
-                    actual
-                        .get(&id)
-                        .copied()
-                        .unwrap_or(0)
-                        .abs_diff(expected_byte)
-                        <= 1,
-                    "texture {id}: expected {expected_byte}, got {actual:?}"
-                );
+    #[test]
+    fn native_land_draws_the_same_along_a_shared_edge_when_a_quadrant_has_more_textures_than_fo4_draws() {
+        // Textures 1 and 2 are on both sides of the edge; 3 to 6 fill the west quadrant, 7 to 9 the east one. The west one
+        // keeps 1, 2 and two of its own; texture 3 is on the edge too, and the east quadrant does not keep it.
+        let width = LAND_CELL_INTERVALS + 1;
+        let mut vertices = vec![HashMap::new(); width * width];
+        for row in 0..=LAND_QUADRANT_INTERVALS {
+            for column in 0..=LAND_CELL_INTERVALS {
+                vertices[row * width + column] = match column {
+                    0..16 => weights(&[(1, 0.2), (2, 0.2), (3, 0.3), (4 + (row % 3) as u32, 0.3)]),
+                    16 => weights(&[(1, 0.25), (2, 0.25), (3, 0.5)]),
+                    _ => weights(&[(1, 0.1), (2, 0.1), (7, 0.3), (8, 0.3), (9, 0.2)]),
+                };
             }
         }
-        {
-            let width = LAND_CELL_INTERVALS + 1;
-            let height = LAND_CELL_INTERVALS + 1;
-            let mut vertices = vec![HashMap::new(); width * height];
-            vertices[0] = weights(&[(1, 0.25), (2, 0.25), (3, 0.25), (4, 0.25)]);
-            let expected = quantize_vertex_weights_to_bytes(&vertices[0]);
-            let blend = GlobalLandscapeBlend::from_vertices(0, 0, 1, 1, vertices);
-
-            let quad = blend.serialize_quadrant(0, 0, 0).unwrap().unwrap();
-            let actual = effective_bytes(&quad, 0);
-            for (id, expected_byte) in expected {
-                assert!(
-                    actual
-                        .get(&id)
-                        .copied()
-                        .unwrap_or(0)
-                        .abs_diff(expected_byte)
-                        <= 1,
-                    "texture {id}: expected {expected_byte}, got {actual:?}"
-                );
-            }
-
-            let mut raw_alpha_sum = 0u16;
-            for bytes in &quad.alpha_vtxt {
-                if bytes.is_empty() {
-                    continue;
-                }
-                let opacity = f32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
-                raw_alpha_sum += (opacity * 255.0).round() as u16;
-            }
-            assert!(raw_alpha_sum > 255);
+        let blend = GlobalLandscapeBlend::from_vertices(0, 0, 1, 1, vertices);
+        let quadrants = NativeLand::new(&blend, HashSet::from([1, 2])).unwrap().cell_layers(0, 0).unwrap();
+        let (west, east) = (&quadrants[0], &quadrants[1]);
+        assert_eq!((west.len(), east.len()), (4, 4));
+        assert!(west.iter().any(|layer| layer.head == 3) && east.iter().all(|layer| layer.head != 3));
+        for row in 0..=LAND_QUADRANT_INTERVALS {
+            assert_eq!(drawn(west, row * 17 + 16), [(1, 0.5), (2, 0.5)], "row {row}");
+            assert_eq!(drawn(east, row * 17), [(1, 0.5), (2, 0.5)], "row {row}");
         }
+        assert!(drawn(west, 8 * 17 + 15).iter().any(|(id, _)| *id == 3), "texture 3 stays one vertex in");
     }
 
     #[test]
@@ -2302,50 +2250,7 @@ mod tests {
 
             assert_eq!(left.base_source_ltex_object_id, 0x111111);
             assert_eq!(right.base_source_ltex_object_id, 0x222222);
-            let left_position = 8 * LAND_QUADRANT_VERTICES + LAND_QUADRANT_VERTICES - 1;
-            let right_position = 8 * LAND_QUADRANT_VERTICES;
-            assert_eq!(
-                effective_bytes(&left, left_position),
-                effective_bytes(&right, right_position)
-            );
         }
-    }
-
-    fn effective_bytes(quad: &QuadrantBlend, position: usize) -> HashMap<u32, u8> {
-        let mut result = HashMap::<u32, f32>::from([(quad.base_source_ltex_object_id, 1.0)]);
-        for (source_id, vtxt) in quad
-            .alpha_source_ltex_object_ids
-            .iter()
-            .copied()
-            .zip(quad.alpha_vtxt.iter())
-        {
-            let alpha = f32::from(vtxt_alpha_byte(vtxt, position)) / 255.0;
-            if alpha <= 0.0 {
-                continue;
-            }
-            for weight in result.values_mut() {
-                *weight *= 1.0 - alpha;
-            }
-            result.insert(source_id, alpha);
-        }
-        result
-            .into_iter()
-            .filter_map(|(id, weight)| {
-                let byte = (weight * 255.0).round().clamp(0.0, 255.0) as u8;
-                (byte > 0).then_some((id, byte))
-            })
-            .collect()
-    }
-
-    fn vtxt_alpha_byte(vtxt: &[u8], position: usize) -> u8 {
-        for chunk in vtxt.chunks_exact(8) {
-            let pos = u16::from_le_bytes([chunk[0], chunk[1]]) as usize;
-            if pos == position {
-                let opacity = f32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
-                return (opacity * 255.0).round().clamp(0.0, 255.0) as u8;
-            }
-        }
-        0
     }
 
     #[test]
@@ -2435,19 +2340,13 @@ mod tests {
 
         let bottom_left = blend.serialize_quadrant(0, 0, 0).unwrap().unwrap();
         let top_left = blend.serialize_quadrant(0, 0, 2).unwrap().unwrap();
-        let bottom_left_top_position = (LAND_QUADRANT_VERTICES - 1) * LAND_QUADRANT_VERTICES;
-        let top_left_bottom_position = 0;
 
         assert!(bottom_left.dropped_source_ltex_object_ids.contains(&11));
         assert!(top_left.dropped_source_ltex_object_ids.contains(&11));
-        assert_eq!(
-            effective_bytes(&bottom_left, bottom_left_top_position),
-            effective_bytes(&top_left, top_left_bottom_position)
-        );
     }
 
     #[test]
-    fn saturated_overlays_preserve_all_six_layers_and_edge_continuity() {
+    fn saturated_overlays_preserve_all_layers_and_lead_with_the_shared_edge() {
         {
             let width = LAND_CELL_INTERVALS + 1;
             let height = LAND_CELL_INTERVALS + 1;
@@ -2472,9 +2371,6 @@ mod tests {
             assert_eq!(quad.base_source_ltex_object_id, 1);
             assert_eq!(quad.alpha_source_ltex_object_ids, [2, 3, 4, 5]);
             assert!(quad.dropped_source_ltex_object_ids.is_empty());
-            assert_eq!(vtxt_alpha_byte(&quad.alpha_vtxt[0], 6), 255);
-            assert_eq!(vtxt_alpha_byte(&quad.alpha_vtxt[3], 0), 255);
-            assert_eq!(effective_bytes(&quad, 0), HashMap::from([(5, 255)]));
         }
         {
             let width = LAND_CELL_INTERVALS + 1;
@@ -2499,20 +2395,9 @@ mod tests {
             let blend = GlobalLandscapeBlend::from_vertices(0, 0, 1, 1, vertices);
 
             let left = blend.serialize_quadrant(0, 0, 0).unwrap().unwrap();
-            let right = blend.serialize_quadrant(0, 0, 1).unwrap().unwrap();
-            let left_edge_position = 8 * LAND_QUADRANT_VERTICES + LAND_QUADRANT_INTERVALS;
-            let right_edge_position = 8 * LAND_QUADRANT_VERTICES;
 
             assert_eq!(left.base_source_ltex_object_id, 1);
             assert_eq!(left.alpha_source_ltex_object_ids, [5, 2, 3, 4]);
-            assert_eq!(
-                vtxt_alpha_byte(&left.alpha_vtxt[0], left_edge_position),
-                255
-            );
-            assert_eq!(
-                effective_bytes(&left, left_edge_position),
-                effective_bytes(&right, right_edge_position)
-            );
         }
     }
 

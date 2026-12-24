@@ -12636,7 +12636,7 @@ fn scalar_codec_supported(codec: &str) -> bool {
 }
 
 fn schema_field_key(field: &SchemaFieldJson) -> String {
-    authoring_key_name(field.display_label.as_deref(), field.id.as_str())
+    field.authoring_key()
 }
 
 fn schema_field_legacy_key(field: &SchemaFieldJson) -> Option<&str> {
@@ -12978,6 +12978,7 @@ fn schema_mapping_value_json<'a>(
         .get(key.as_str())
         .or_else(|| schema_field_legacy_key(field).and_then(|label| mapping.get(label)))
         .or_else(|| mapping.get(field.id.as_str()))
+        .or_else(|| field.unsigned_key.as_ref().and_then(|key| mapping.get(key)))
 }
 
 fn schema_condition_matches_record_form_version(
@@ -13157,6 +13158,7 @@ fn expand_compact_field_payload_from_schema_json(
     signature: &str,
     compact_payload: &JsonValue,
     spec: Option<&SchemaSubrecordJson>,
+    enum_def: Option<&SchemaEnumJson>,
     record_form_version: Option<u16>,
 ) -> EspResult<JsonMap<String, JsonValue>> {
     let mut expanded = JsonMap::new();
@@ -13177,7 +13179,11 @@ fn expand_compact_field_payload_from_schema_json(
         .map(|spec| native_preservation_mode(spec.kind.as_str()))
         .unwrap_or("raw_only");
     if let Some(raw_hex) = compact_payload.as_str() {
-        if json_string_is_even_hex(raw_hex) && compact_bare_hex_string_should_be_raw(spec) {
+        // An enum name can be valid hex: HDPT.PNAM "Face", CCRD.INTV "10".
+        if json_string_is_even_hex(raw_hex)
+            && compact_bare_hex_string_should_be_raw(spec)
+            && enum_def.is_none_or(|def| def.value_for_token_or_label(raw_hex).is_none())
+        {
             expanded.insert(
                 "preservation_mode".to_string(),
                 JsonValue::String("raw_only".to_string()),
@@ -15547,10 +15553,13 @@ fn append_compact_authoring_subrecord_json_native(
             dispatch_state,
         )
     });
+    let enum_ref = spec.and_then(|spec| spec.enum_ref.as_ref());
+    let enum_schema = enum_schema_for(context, enum_ref);
     let expanded = expand_compact_field_payload_from_schema_json(
         resolved_signature.as_str(),
         compact_payload,
         spec,
+        enum_def_in(enum_schema.as_ref(), enum_ref),
         record_form_version,
     )?;
     subrecords.push(build_subrecord_from_authoring_field_json_native(
@@ -17935,6 +17944,57 @@ mod tests {
             .find(|subrecord| subrecord.signature == "CTDA")
             .expect("CTDA subrecord");
         assert_eq!(rebuilt_ctda.data.as_ref(), ctda.as_slice());
+    }
+
+    #[test]
+    fn enum_names_that_look_like_hex_round_trip_and_unknown_hex_stays_raw() {
+        let import = |game: &str, record_sig: &str, fields: JsonValue| {
+            let mut context = NativeImportContext::new(
+                "Test.esp".to_string(),
+                Some(game.to_string()),
+                MODERN_HEADER_SIZE,
+                empty_header(),
+            );
+            let payload = serde_json::json!({
+                "signature": record_sig, "form_id": "000800", "fields": fields
+            });
+            parse_record_from_json_compact_native(payload.as_object().unwrap(), &mut context)
+                .unwrap()
+                .subrecords
+                .iter()
+                .map(|subrecord| subrecord.data.to_vec())
+                .collect::<Vec<_>>()
+        };
+
+        // A caravan card holds two INTVs: the suit, then the value.
+        for (game, record_sig, subrecord_sig, values, last_name) in [
+            ("fo4", "HDPT", "PNAM", &[1u32][..], "Face"),
+            ("fnv", "CCRD", "INTV", &[1, 10], "10"),
+        ] {
+            let mut record = make_record(record_sig, 0x800, None);
+            for value in values {
+                record.subrecords.push(ParsedSubrecord {
+                    signature: SmolStr::new_static(subrecord_sig),
+                    data: Bytes::copy_from_slice(&value.to_le_bytes()),
+                    semantic_type: None,
+                });
+            }
+            let exported = serialize_record_payload_to_json(
+                &record,
+                &empty_plugin(Some(game)),
+                &LocalizedStringsState::default(),
+            );
+            let fields = exported["fields"].clone();
+            let last = fields.as_array().unwrap().last().unwrap();
+            assert_eq!(last.as_object().unwrap().values().next().unwrap(), last_name, "{fields}");
+            let expected: Vec<_> = values.iter().map(|value| value.to_le_bytes()).collect();
+            assert_eq!(import(game, record_sig, fields), expected, "{game} {record_sig}");
+        }
+
+        assert_eq!(
+            import("fo4", "HDPT", serde_json::json!([{"Type": "02000000"}])),
+            [[2, 0, 0, 0]]
+        );
     }
 
     #[test]

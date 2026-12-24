@@ -224,7 +224,8 @@ pub fn emit_header_object(obj: &HeaderObject, manifest: &Value) -> String {
             ]);
         } else {
             let prefix = match function.return_type.as_deref() {
-                None | Some("") | Some("None") => String::new(),
+                None | Some("") => String::new(),
+                Some(ty) if ty.eq_ignore_ascii_case("none") => String::new(),
                 Some(ty) => format!("{} ", source_type(ty, &obj.name)),
             };
             let global = if function.is_global { " Global" } else { "" };

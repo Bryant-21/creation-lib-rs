@@ -91,12 +91,12 @@ pub(crate) fn retarget_sheath_parent(nif: &mut NifFile) -> bool {
     };
     // Some staves sheathe on SHIELD, the back node shields use; under meshes\weapons it is a staff, which the shield
     // alignment would otherwise turn.
-    // shortcut: the file name tells the Ebony, Blades and Spiked shields from the staves; pass the record's role if a
-    // staff ever names itself a shield.
+    // shortcut: the file name tells the Ebony, Blades and Spiked shields and the torch, which hangs in the left hand
+    // like them, from the staves; pass the record's role if a staff ever names itself one.
     let under_weapons = nif.path.as_deref().is_some_and(|path| {
         let components: Vec<_> = path.components().filter_map(|component| component.as_os_str().to_str()).collect();
-        let named_shield = path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| stem.to_ascii_lowercase().contains("shield"));
-        !named_shield && components.windows(2).any(|pair| pair[0].eq_ignore_ascii_case("meshes") && pair[1].eq_ignore_ascii_case("weapons"))
+        let left_hand = path.file_stem().and_then(|stem| stem.to_str()).map(str::to_ascii_lowercase).is_some_and(|stem| stem.contains("shield") || stem.contains("torch"));
+        !left_hand && components.windows(2).any(|pair| pair[0].eq_ignore_ascii_case("meshes") && pair[1].eq_ignore_ascii_case("weapons"))
     });
     if !matches!(nif.blocks[marker].get_field("String Data"), Some(NifValue::String(parent))
         if matches!(parent.to_ascii_lowercase().as_str(), "weaponsword" | "weapondagger" | "weaponaxe" | "weaponmace" | "weaponback" | "weaponstaff")
@@ -592,6 +592,7 @@ mod tests {
             ("skyrimse/meshes/weapons/forsworn/forswornstaff.nif", "SHIELD", true),
             ("skyrimse/meshes/armor/iron/ironshield.nif", "SHIELD", false),
             ("skyrimse/meshes/weapons/ebony/ebonyshield.nif", "SHIELD", false),
+            ("skyrimse/meshes/weapons/torch/torch.nif", "SHIELD", false),
         ] {
             let mut nif = NifFile::new("skyrimse");
             nif.path = Some(path.into());

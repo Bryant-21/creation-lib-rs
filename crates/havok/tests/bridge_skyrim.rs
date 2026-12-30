@@ -21,7 +21,7 @@ fn stage(project: &str, character: &str, skeleton: &str, bound: &str) -> Option<
     let read = |path: &str| fs::read(root.join(path.replace('\\', "/"))).map_err(|e| format!("{path}: {e}"));
     let behaviors = behavior_closure(&character, read).unwrap();
     let bound = fs::read_to_string(Path::new(BOUNDANIMS).join(bound)).ok();
-    let source = FamilySource { skeleton_hkx: &skeleton, character_hkx: &character, behavior_hkx: &behaviors, bound_anims: bound.as_deref() };
+    let source = FamilySource { skeleton_hkx: &skeleton, character_hkx: &character, behavior_hkx: &behaviors, bound_anims: bound.as_deref(), scene_clips: &[] };
     Some(bridge_family(&source, read).unwrap())
 }
 

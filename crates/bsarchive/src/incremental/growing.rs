@@ -35,7 +35,7 @@ impl GrowingFo4Archive {
         // Four chunk slots a file, as `pack_fo4_direct` reserves.
         let names_at = archive_front_size_counts(count, count.saturating_mul(4), &opts)?;
         let records_start = archive_front_size_counts(0, 0, &opts)?;
-        let file = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(output).map_err(io_text("archive create"))?;
+        let file = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(output).map_err(io_at("archive create", output))?;
         let mut this =
             Self { file, encoder: EntryEncoder::from_options(opts), entries, packed: 0, names_at, records_end: records_start, payload_end: 0 };
         this.payload_end = this.write_names(names_at)?;

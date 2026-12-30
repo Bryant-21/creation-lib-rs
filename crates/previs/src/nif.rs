@@ -290,14 +290,16 @@ pub(crate) fn shader_state(shader: Option<&NifBlock>, assets: &AssetResolver) ->
     Ok((header.non_occluder, header.zbuffer_write))
 }
 
-const SEE_THROUGH_MAT_COMPONENTS: [&str; 6] =
-    ["AlphaSettings", "DecalSettings", "Translucency", "Refraction", "EffectSettings", "WaterSettings"];
+const ALPHA_SETTINGS: &str = "AlphaSettings";
+const SEE_THROUGH_MAT_COMPONENTS: [&str; 5] =
+    ["DecalSettings", "Translucency", "Refraction", "EffectSettings", "WaterSettings"];
 const SEE_THROUGH_SHADER_MODELS: [&str; 10] =
     ["decal", "effect", "translucen", "refract", "glass", "hair", "water", "invisible", "transparen", "vegetation"];
 
 /// Whether a Starfield JSON `.mat` (kept by `starfield:fo4 --native-assets`)
 /// must not occlude. Walks the `Parent` chain to its shader model: only an
 /// opaque `*standard*` model with no see-through component anywhere occludes.
+/// Alpha settings count only with their opacity switched on: solid materials carry them with the switch left out.
 /// Anything unresolved stays a non-occluding target, which only draws more.
 fn starfield_mat_non_occluder(relative: &str, mut bytes: Vec<u8>, assets: &AssetResolver) -> Result<bool> {
     let mut current = relative.to_string();
@@ -310,17 +312,25 @@ fn starfield_mat_non_occluder(relative: &str, mut bytes: Vec<u8>, assets: &Asset
             let kind = component["Type"].as_str().unwrap_or_default();
             let edge_falloff_on = kind.ends_with("LayeredEdgeFalloffComponent")
                 && component["Data"]["ActiveLayersMask"].as_str().is_some_and(|mask| mask != "0");
-            if edge_falloff_on || SEE_THROUGH_MAT_COMPONENTS.iter().any(|part| kind.contains(part)) {
+            let opacity_on = kind.contains(ALPHA_SETTINGS) && is_true(&component["Data"]["HasOpacity"]);
+            if edge_falloff_on || opacity_on || SEE_THROUGH_MAT_COMPONENTS.iter().any(|part| kind.contains(part)) {
                 return Ok(true);
             }
         }
         let parent = root["Parent"].as_str().unwrap_or_default().to_ascii_lowercase().replace('\\', "/");
+        let see_through = |model: &str| {
+            !(model.contains("standard") || model.trim_end_matches(".mat") == "basematerial")
+                || SEE_THROUGH_SHADER_MODELS.iter().any(|part| model.contains(part))
+        };
         if parent.contains("/shadermodels/") {
-            let model = parent.rsplit('/').next().unwrap_or_default();
-            return Ok(!model.contains("standard") || SEE_THROUGH_SHADER_MODELS.iter().any(|part| model.contains(part)));
+            return Ok(see_through(parent.rsplit('/').next().unwrap_or_default()));
         }
         if parent.is_empty() {
-            return Ok(true);
+            let model = components
+                .iter()
+                .find(|c| c["Type"].as_str().is_some_and(|kind| kind.ends_with("ShaderModelComponent")))
+                .and_then(|c| c["Data"]["FileName"].as_str());
+            return Ok(model.is_none_or(|model| see_through(&model.to_ascii_lowercase())));
         }
         current = material_relative_path(&parent);
         let Some(next) = assets.read(&current)? else {
@@ -329,6 +339,10 @@ fn starfield_mat_non_occluder(relative: &str, mut bytes: Vec<u8>, assets: &Asset
         bytes = next;
     }
     Ok(true)
+}
+
+fn is_true(value: &serde_json::Value) -> bool {
+    value.as_bool().unwrap_or_else(|| value.as_str().is_some_and(|text| text.eq_ignore_ascii_case("true")))
 }
 
 /// Strips absolute CK build prefixes through the embedded `materials/` segment.
@@ -639,8 +653,18 @@ mod tests {
         let decal = [("materials/starfield/a/decal.mat", mat(&format!("{models}/1layerstandarddecalemissive.mat"), "BSComponentDB::CTName"))];
         assert_eq!(mat_state("Materials\\Starfield\\a\\decal.mat", &decal), (true, false));
 
-        let alpha = [("materials/starfield/a/grate.mat", mat(&format!("{models}/1layerstandard.mat"), "BSMaterial::AlphaSettingsComponent"))];
-        assert_eq!(mat_state("Materials\\Starfield\\a\\grate.mat", &alpha), (true, false));
+        let alpha = |data: &str| {
+            let text = mat(&format!("{models}/1layerstandard.mat"), "BSMaterial::AlphaSettingsComponent").replace(r#""Data":{}"#, &format!(r#""Data":{data}"#));
+            mat_state("Materials\\Starfield\\a\\grate.mat", &[("materials/starfield/a/grate.mat", text)])
+        };
+        for (data, state) in [(r#"{"HasOpacity":true}"#, (true, false)), (r#"{"HasOpacity":"true"}"#, (true, false)), (r#"{"HasOpacity":false}"#, (false, true)), ("{}", (false, true))] {
+            assert_eq!(alpha(data), state, "{data}");
+        }
+
+        for (model, state) in [("BaseMaterial", (false, true)), ("2LayerStandard", (false, true)), ("1LayerEffectGlass", (true, false)), ("1LayerStandardDecal", (true, false))] {
+            let text = mat("", "BSMaterial::ShaderModelComponent").replace(r#""Data":{}"#, &format!(r#""Data":{{"FileName":"{model}"}}"#));
+            assert_eq!(mat_state("Materials\\Starfield\\a\\root.mat", &[("materials/starfield/a/root.mat", text)]), state, "{model}");
+        }
 
         let orphan = [("materials/starfield/a/orphan.mat", mat("materials/Starfield/missing.mat", "BSComponentDB::CTName"))];
         assert_eq!(mat_state("Materials\\Starfield\\a\\orphan.mat", &orphan), (true, false));

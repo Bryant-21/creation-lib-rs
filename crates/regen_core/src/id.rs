@@ -32,6 +32,7 @@ stage_ids! {
     WriteEsm => "Write ESM",
     ConvertLegacyPipBoy => "Convert Legacy Pip-Boy",
     ConvertLegacyWeaponMods => "Convert Legacy Weapon Mods",
+    NameLegacyAddonSkins => "Name Legacy Armor Skins",
     GenerateFirstPersonArms => "Generate First-Person Arms",
     FinalizePipBoyMap => "Finalize Pip-Boy Map",
     RestoreMissingUiSources => "Restore Missing UI Sources",

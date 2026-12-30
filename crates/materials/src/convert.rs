@@ -1061,10 +1061,6 @@ fn apply_vegetation_material_defaults(bgsm: &mut crate::bgsm::BgsmData) {
 const BGSM_VERSION_FO4: u32 = 2;
 const BGEM_VERSION_FO4: u32 = 2;
 
-/// FO76 scales the `_l` alpha by LumEmittance, which FO4 has no slot for, so the synthesized `_g` is a low-amplitude
-/// mask (p99 42 against vanilla's 142). 0.165 * 2.0 lands on vanilla's effective 0.29.
-const FO4_GLOW_MAP_EMITTANCE_MULT: f32 = 2.0;
-
 /// FO4's previs only reads NonOccluder, which FO76 and Starfield rarely set on alpha-tested glass, grates or fences:
 /// without it a broken window seals off the world behind it.
 fn see_through_never_occludes(header: &mut crate::base::BaseHeader, source_game: Game, target_game: Game) {
@@ -1144,20 +1140,14 @@ pub fn downgrade_bgsm_with_metal(
             if bgsm.EmittanceMult > 1.0 {
                 bgsm.EmittanceMult = 1.0;
             }
-            if named_glow {
-                bgsm.EmittanceColor = Some([1.0, 1.0, 1.0]);
-            }
         }
-        // Emittance only survives once a glow map exists to mask it: without one, FO4 emits across the whole surface.
+        // Without the flag FO4 ignores the glow map and emits across the whole surface.
         if source_game == Game::Fo76
             && target_game == Game::Fo4
             && source_path_has_named_glow_material(source_path)
             && !clean_opt(bgsm.GlowTexture.as_deref()).is_empty()
         {
             bgsm.Glowmap = true;
-            bgsm.EmitEnabled = true;
-            bgsm.EmittanceColor = Some([1.0, 1.0, 1.0]);
-            bgsm.EmittanceMult = FO4_GLOW_MAP_EMITTANCE_MULT;
         }
 
         // Glow materials stay matte (their near-black albedo would make a cubemap read as grey chrome). Skin and facegen
@@ -1415,6 +1405,32 @@ fn unswap_authored_fo76_reflectance_and_lighting(bytes: &[u8], source_game: Game
     Some(out)
 }
 
+/// Stops a FO76 material from emitting when its lighting mask is black. The converter writes no glow map for such a mask,
+/// and FO4 draws a missing glow map as flat lavender light.
+pub fn drop_unlit_fo76_emission(
+    bgsm: &mut crate::bgsm::BgsmData,
+    source_path: &str,
+    resolved_material_path: &Path,
+    source_game: Game,
+    target_game: Game,
+) {
+    let is_set = |slot: &Option<String>| slot.as_deref().is_some_and(|s| !material_texture_slot_path(s).is_empty());
+    if source_game != Game::Fo76
+        || target_game != Game::Fo4
+        || !bgsm.EmitEnabled
+        || is_set(&bgsm.GlowTexture)
+        || suppress_fo76_bgsm_emittance(source_path, bgsm.header.version)
+    {
+        return;
+    }
+    let lit = source_texture_path(resolved_material_path, bgsm.LightingTexture.as_deref().unwrap_or(""))
+        .and_then(|path| crate::fo76_envmap::lighting_mask_has_light(&path));
+    if lit == Some(false) {
+        bgsm.EmitEnabled = false;
+        bgsm.EmittanceColor = None;
+    }
+}
+
 /// Metal share and F0 hue of the FO76 `_r` a v22 material names, read from the extracted
 /// source tree beside the material. None when the texture is not on disk.
 pub fn fo76_metal_stats_for_material(
@@ -1426,27 +1442,24 @@ pub fn fo76_metal_stats_for_material(
     if source_game != Game::Fo76 || target_game != Game::Fo4 || bgsm.header.version <= BGSM_VERSION_FO4 {
         return None;
     }
-    let slot = material_texture_slot_path(bgsm.SpecularTexture.as_deref()?);
-    if slot.is_empty() {
-        return None;
-    }
-    let path = source_root_for_resolved_material(resolved_material_path)?
-        .join("textures")
-        .join(slot.replace('/', std::path::MAIN_SEPARATOR_STR));
+    let path = source_texture_path(resolved_material_path, bgsm.SpecularTexture.as_deref()?)?;
     crate::fo76_envmap::read_metal_stats(&path)
 }
 
 fn texture_ref_exists_for_material(resolved_material_path: &Path, texture_ref: &str) -> bool {
+    source_texture_path(resolved_material_path, texture_ref).is_some_and(|path| source_vfs::is_file(&path))
+}
+
+fn source_texture_path(resolved_material_path: &Path, texture_ref: &str) -> Option<PathBuf> {
     let slot = material_texture_slot_path(texture_ref);
     if slot.is_empty() {
-        return false;
+        return None;
     }
-    let Some(source_root) = source_root_for_resolved_material(resolved_material_path) else {
-        return false;
-    };
-    source_vfs::is_file(&source_root
-        .join("textures")
-        .join(slot.replace('/', std::path::MAIN_SEPARATOR_STR)))
+    Some(
+        source_root_for_resolved_material(resolved_material_path)?
+            .join("textures")
+            .join(slot.replace('/', std::path::MAIN_SEPARATOR_STR)),
+    )
 }
 
 fn source_root_for_resolved_material(resolved_material_path: &Path) -> Option<PathBuf> {
@@ -1485,18 +1498,9 @@ pub fn downgrade_bgem(
     bgem.GlassBlurScaleFactor = None;
     bgem.GlassRefractionScaleBase = None;
 
-    if let Some((cubemap, scale)) = select_cubemap_bgem(source_path) {
-        let existing = bgem.EnvmapTexture.replace('\0', "").trim().to_owned();
-        if existing.is_empty() {
-            bgem.EnvmapTexture = cubemap.to_owned();
-        }
-        if bgem.EnvironmentMapping != Some(true) {
-            bgem.EnvironmentMapping = Some(true);
-        }
-        if bgem.EnvironmentMappingMaskScale.unwrap_or(0.0) == 0.0 {
-            bgem.EnvironmentMappingMaskScale = Some(scale);
-        }
-    }
+    // FO4's version keeps these in the header; left in the body only, glass lost its reflections.
+    bgem.header.env_mapping = bgem.EnvironmentMapping;
+    bgem.header.env_mapping_mask_scale = bgem.EnvironmentMappingMaskScale;
 
     if source_game == Game::Fo76 {
         bgem.BaseTexture = rewrite_texture_path_fo76_to_fo4(&bgem.BaseTexture);
@@ -2361,6 +2365,7 @@ fn convert_one(
                     source_game,
                     target_game,
                 );
+                drop_unlit_fo76_emission(&mut bgsm, &entry.source_path, resolved, source_game, target_game);
                 let metal = fo76_metal_stats_for_material(&bgsm, resolved, source_game, target_game);
                 let bgsm = downgrade_bgsm_with_metal(
                     bgsm,
@@ -2385,6 +2390,7 @@ fn convert_one(
                         source_game,
                         target_game,
                     );
+                    drop_unlit_fo76_emission(&mut bgsm, &entry.source_path, resolved, source_game, target_game);
                     let metal =
                         fo76_metal_stats_for_material(&bgsm, resolved, source_game, target_game);
                     let bgsm = downgrade_bgsm_with_metal(
@@ -3088,7 +3094,32 @@ mod tests {
     }
 
     #[test]
-    fn bgsm_named_glow_material_uses_fo4_glow_map_with_masked_emittance() {
+    fn a_decal_emits_only_when_its_lighting_mask_has_light() {
+        let tmp = tempfile::tempdir().unwrap();
+        let material = tmp.path().join("Materials/Decals/Landscape/Dirt.bgsm");
+        let lighting = tmp.path().join("textures/Landscape/Ground/Dirt_l.dds");
+        std::fs::create_dir_all(lighting.parent().unwrap()).unwrap();
+        let emits = |lit_pixels: usize| {
+            let mut rgba = [128u8, 200, 255, 0].repeat(16);
+            rgba.iter_mut().skip(3).step_by(4).take(lit_pixels).for_each(|alpha| *alpha = 255);
+            directxtex_native::write_dds_rgba_image(&lighting, 4, 4, &rgba, "R8G8B8A8_UNORM", false).unwrap();
+            let mut bgsm = make_test_bgsm_v20();
+            bgsm.LightingTexture = Some("Landscape/Ground/Dirt_l.dds".to_owned());
+            bgsm.GlowTexture = None;
+            bgsm.EmitEnabled = true;
+            bgsm.EmittanceColor = Some([1.0; 3]);
+            let source_path = "Materials/Decals/Landscape/Dirt.bgsm";
+            drop_unlit_fo76_emission(&mut bgsm, source_path, &material, Game::Fo76, Game::Fo4);
+            let converted = downgrade_bgsm(bgsm, source_path, Game::Fo76, Game::Fo4);
+            assert_eq!(converted.EmitEnabled, converted.GlowTexture.is_some_and(|glow| !glow.is_empty()));
+            converted.EmitEnabled
+        };
+        assert!(!emits(0));
+        assert!(emits(1));
+    }
+
+    #[test]
+    fn bgsm_named_glow_material_keeps_its_own_emittance_behind_a_glow_map() {
         let mut bgsm = make_test_bgsm_v20();
         bgsm.LightingTexture = Some("Actors/Wendigo/wendigo_glow_l.dds".to_owned());
         bgsm.GlowTexture = None;
@@ -3109,8 +3140,8 @@ mod tests {
         );
         assert!(result.Glowmap);
         assert!(result.EmitEnabled);
-        assert_eq!(result.EmittanceColor, Some([1.0, 1.0, 1.0]));
-        assert_eq!(result.EmittanceMult, FO4_GLOW_MAP_EMITTANCE_MULT);
+        assert_eq!(result.EmittanceColor, Some([0.627451, 1.0, 0.38431376]));
+        assert_eq!(result.EmittanceMult, 1.0);
 
         let mut bgsm = make_test_bgsm_v20();
         bgsm.LightingTexture = Some("SetDressing/AutoDispenser/AutoDispenserAmmo_l.dds".to_owned());
@@ -3133,13 +3164,14 @@ mod tests {
         );
         assert!(result.Glowmap);
         assert!(result.EmitEnabled);
-        assert_eq!(result.EmittanceColor, Some([1.0, 1.0, 1.0]));
-        assert_eq!(result.EmittanceMult, FO4_GLOW_MAP_EMITTANCE_MULT);
+        assert_eq!(result.EmittanceColor, Some([1.0, 0.9568628, 0.43529415]));
+        assert_eq!(result.EmittanceMult, 1.0);
 
         let mut bgsm = make_test_bgsm_v20();
         bgsm.GlowTexture = Some("SetDressing/AutoDispenser/AutoDispenserAmmo_g.dds".to_owned());
         bgsm.Glowmap = false;
         bgsm.EmitEnabled = true;
+        bgsm.EmittanceColor = Some([0.925, 0.875, 0.259]);
 
         let result = downgrade_bgsm(
             bgsm,
@@ -3154,7 +3186,7 @@ mod tests {
         );
         assert!(result.Glowmap);
         assert!(result.EmitEnabled);
-        assert_eq!(result.EmittanceColor, Some([1.0, 1.0, 1.0]));
+        assert_eq!(result.EmittanceColor, Some([0.925, 0.875, 0.259]));
     }
 
     #[test]
@@ -3411,6 +3443,19 @@ mod tests {
             downgraded.BaseTexture,
             "Effects/ColorBlackZeroAlphaUtility.dds"
         );
+    }
+
+    #[test]
+    fn glass_keeps_its_reflections_in_the_fo4_version() {
+        let written = |mapping: bool| {
+            let mut glass = parse_json_bgem(br#"{ "sBaseTexture": "Props/Glass_d.dds", "sEnvmapTexture": "Shared/Cubemaps/EyeCubeMap.dds" }"#).unwrap();
+            glass.EnvironmentMapping = Some(mapping);
+            glass.EnvironmentMappingMaskScale = Some(1.97);
+            let glass = downgrade_bgem(glass, "Materials/Props/Glass.bgem", Game::Fo76, Game::Fo4);
+            crate::bgem::parse(&crate::bgem::write(&glass)).unwrap().header
+        };
+        assert_eq!((written(true).env_mapping, written(true).env_mapping_mask_scale), (Some(true), Some(1.97)));
+        assert_eq!(written(false).env_mapping, Some(false));
     }
 
     #[test]

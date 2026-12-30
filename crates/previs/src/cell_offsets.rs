@@ -217,7 +217,7 @@ pub(crate) fn cell_grid_coords(subrecords: &[u8]) -> Option<(i64, i64)> {
     (xclc.len() >= 8).then(|| (coordinate(0), coordinate(4)))
 }
 
-fn encode_without_tables(subrecords: &[u8]) -> Vec<u8> {
+pub(crate) fn encode_without_tables(subrecords: &[u8]) -> Vec<u8> {
     let mut body = Vec::with_capacity(subrecords.len());
     for (signature, data) in SubrecordIter::new(subrecords).filter(|(signature, _)| !TABLES.contains(signature)) {
         encode_subrecord(&mut body, &signature, data);

@@ -284,6 +284,15 @@ fn records_identical(a: &ParsedRecord, b: &ParsedRecord) -> bool {
     true
 }
 
+/// The counts and mesh names of a cell's `XCRI`. Their order numbers the merged objects for the visibility data; the
+/// (reference, mesh) pairs after them do not.
+fn merged_object_list(record: &ParsedRecord) -> Option<&[u8]> {
+    let cell = Some(record).filter(|r| r.signature == "CELL")?;
+    let data = cell.subrecords.iter().find(|s| s.signature == "XCRI")?.data.as_ref();
+    let meshes = u32::from_le_bytes(*data.first_chunk()?) as usize;
+    data.get(..meshes.checked_mul(4)?.checked_add(8)?)
+}
+
 fn subrecords_identical(a: &ParsedSubrecord, b: &ParsedSubrecord) -> bool {
     a.signature == b.signature && a.data.as_ref() == b.data.as_ref()
 }
@@ -374,38 +383,36 @@ fn run_structural_validation(
         .ok_or_else(|| EspError::key(format!("unknown plugin handle: {handle_id}")))?;
 
     let mut itm_master_records: HashMap<(u64, u32), ParsedRecord> = HashMap::new();
-    if !active_meta.is_master {
-        for record in &active_records {
-            let high = ((record.form_id >> 24) & 0xFF) as usize;
-            let Some(master_name) = active_meta.masters_lower.get(high) else {
-                continue;
-            };
-            let Some(master_handle) = name_to_handle.get(master_name).copied() else {
-                continue;
-            };
-            let Some(master_meta) = metas.get(&master_handle) else {
-                continue;
-            };
-            if !master_meta.is_master {
-                continue;
-            }
-            let object_id = record.form_id & 0x00FF_FFFF;
-            let probe = ((master_meta.own_index as u32) << 24) | object_id;
-            let Some(master_slot) = store.get_mut(&master_handle) else {
-                continue;
-            };
-            let master_record = lazy_materialize_record(master_slot, probe)
-                .or_else(|| lazy_materialize_record(master_slot, record.form_id))
-                .or_else(|| {
-                    let records = ensure_records_section(master_slot);
-                    records
-                        .record(&master_slot.parsed, probe)
-                        .or_else(|| records.record(&master_slot.parsed, record.form_id))
-                        .cloned()
-                });
-            if let Some(master_record) = master_record {
-                itm_master_records.insert((master_handle, object_id), master_record);
-            }
+    for record in active_records.iter().filter(|r| !active_meta.is_master || merged_object_list(r).is_some()) {
+        let high = ((record.form_id >> 24) & 0xFF) as usize;
+        let Some(master_name) = active_meta.masters_lower.get(high) else {
+            continue;
+        };
+        let Some(master_handle) = name_to_handle.get(master_name).copied() else {
+            continue;
+        };
+        let Some(master_meta) = metas.get(&master_handle) else {
+            continue;
+        };
+        if !master_meta.is_master {
+            continue;
+        }
+        let object_id = record.form_id & 0x00FF_FFFF;
+        let probe = ((master_meta.own_index as u32) << 24) | object_id;
+        let Some(master_slot) = store.get_mut(&master_handle) else {
+            continue;
+        };
+        let master_record = lazy_materialize_record(master_slot, probe)
+            .or_else(|| lazy_materialize_record(master_slot, record.form_id))
+            .or_else(|| {
+                let records = ensure_records_section(master_slot);
+                records
+                    .record(&master_slot.parsed, probe)
+                    .or_else(|| records.record(&master_slot.parsed, record.form_id))
+                    .cloned()
+            });
+        if let Some(master_record) = master_record {
+            itm_master_records.insert((master_handle, object_id), master_record);
         }
     }
     drop(store);
@@ -694,6 +701,29 @@ fn run_structural_validation(
                         plugin_name: active_meta.name.clone(),
                         message: format!(
                             "Deleted record 0x{:08X} is still referenced by {count} record(s)",
+                            record.form_id
+                        ),
+                        form_id: Some(record.form_id),
+                        path: None,
+                        signature: Some(record.signature.to_string()),
+                    });
+                }
+            }
+
+            // The override keeps the master's list even where an earlier mod rebuilt it, and that mod's visibility data
+            // then hides the wrong objects.
+            if let Some(list) = merged_object_list(record) {
+                let master = active_meta.masters_lower.get((record.form_id >> 24) as usize).and_then(|name| name_to_handle.get(name));
+                let original = master.and_then(|h| itm_master_records.get(&(*h, record.form_id & 0x00FF_FFFF)));
+                if original.and_then(merged_object_list) == Some(list) {
+                    record_issues.push(Issue {
+                        severity: "warning",
+                        category: "ck_compatibility",
+                        plugin_handle: handle_id,
+                        plugin_name: active_meta.name.clone(),
+                        message: format!(
+                            "CELL 0x{:08X} copies its master's merged object list: leave XCRI and XPRI out and keep VISI and PCMB, \
+                             or objects vanish beside a mod that rebuilt this cell's previs",
                             record.form_id
                         ),
                         form_id: Some(record.form_id),

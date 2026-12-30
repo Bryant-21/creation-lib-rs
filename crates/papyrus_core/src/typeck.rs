@@ -177,16 +177,15 @@ struct Chain {
 }
 
 impl Chain {
-    fn callee(&self, name: &str) -> Option<CalleeSig> {
+    fn callee(&self, name: &str, resolver: &SourceResolver) -> Option<CalleeSig> {
         self.scripts.iter().find_map(|ast| {
             if let Some(f) = ast
                 .functions
                 .iter()
                 .find(|f| f.name.eq_ignore_ascii_case(name))
             {
-                // A struct the callee's script declares is returned as `owner#Struct`.
                 let mut sig = CalleeSig::of_function(f);
-                sig.return_type = crate::source_resolver::qualify_owned_struct(ast, &f.return_type);
+                (sig.return_type, sig.params) = resolver.signature(ast, f);
                 return Some(sig);
             }
             ast.events
@@ -482,6 +481,7 @@ impl<'a> TypeChecker<'a> {
         if own_struct(name) {
             return true;
         }
+        let name = self.resolver.qualify_type(self.ast, name);
         name.split_once('#')
             .or_else(|| name.rsplit_once(':'))
             .is_some_and(|(owner, st)| {
@@ -916,7 +916,7 @@ impl<'a> TypeChecker<'a> {
                     .iter()
                     .map(|i| i.script_name.clone())
                     .collect();
-                let sig = own.callee(function).or_else(|| {
+                let sig = own.callee(function, self.resolver).or_else(|| {
                     self.resolver
                         .find_imported_global(&imports, function)
                         .map(|(_, f)| CalleeSig::of_function(&f))
@@ -973,7 +973,7 @@ impl<'a> TypeChecker<'a> {
                     _ => return None,
                 };
                 let chain = self.chain(&script_name);
-                match chain.callee(method) {
+                match chain.callee(method, self.resolver) {
                     Some(sig) => {
                         if is_static && !sig.is_global {
                             self.error(

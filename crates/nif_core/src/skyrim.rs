@@ -379,7 +379,7 @@ pub(crate) fn synthesize_fo4_materials(
         if numeric(shader.get_field("Shader Type")) == Some(SHADER_TYPE_EYE_ENVMAP)
             && let Some(settings) = alpha.as_mut().filter(|settings| settings.blend && !settings.test)
         {
-            lashes_to_alpha_test(nif, shader_id, settings);
+            blend_to_alpha_test(nif, shader_id, settings);
         }
         let swap = swaps.get(&shader_id);
         if swap.is_none()
@@ -395,6 +395,11 @@ pub(crate) fn synthesize_fo4_materials(
             converted_effects = true;
             result.emitted.push(output_path);
             continue;
+        }
+        if lit_shape_has_holes(nif, &shader, shader_id, alpha, &|diffuse| source_texture_file(source_path, diffuse))
+            && let Some(settings) = alpha.as_mut()
+        {
+            blend_to_alpha_test(nif, shader_id, settings);
         }
         let extension = if shader.type_name == "BSEffectShaderProperty" {
             "bgem"
@@ -626,9 +631,9 @@ fn shader_texture_paths(nif: &NifFile, shader: &NifBlock) -> Vec<String> {
         .collect()
 }
 
-/// Skyrim eyes carry their lashes, cut out by the eye texture's alpha under a blend. FO4 draws no blended lit
-/// non-decal shape, and dropping the blend draws the lash strips opaque black: test the same alpha instead.
-fn lashes_to_alpha_test(nif: &mut NifFile, shader_id: usize, settings: &mut AlphaSettings) {
+/// FO4 draws no blended lit non-decal shape, and dropping the blend fills the texture's holes (the lashes on a Skyrim eye
+/// become opaque black strips): test the same alpha instead.
+fn blend_to_alpha_test(nif: &mut NifFile, shader_id: usize, settings: &mut AlphaSettings) {
     let alpha_ids: Vec<usize> = nif
         .blocks
         .iter()
@@ -704,14 +709,9 @@ fn source_texture_file(nif_source: &Path, texture: &str) -> Option<PathBuf> {
     lit_transparency::source_data_root(nif_source).map(|root| root.join("textures").join(texture))
 }
 
-/// Face, skin, hair and eye shaders (types 4, 5, 6, 16) and model-space skin keep their lit technique.
-pub(crate) fn lit_effect_material(
-    nif: &NifFile,
-    shader: &NifBlock,
-    shader_id: usize,
-    alpha: Option<AlphaSettings>,
-    diffuse_file: &dyn Fn(&str) -> Option<PathBuf>,
-) -> Option<(bgem::BgemData, u64, u64)> {
+/// The blend of a lit shader that FO4's lit path cannot draw. Face, skin, hair and eye shaders (types 4, 5, 6, 16) and
+/// model-space skin keep their lit technique.
+fn undrawable_blend(nif: &NifFile, shader: &NifBlock, alpha: Option<AlphaSettings>) -> Option<(u32, u32)> {
     if shader.type_name != "BSLightingShaderProperty"
         || matches!(numeric(shader.get_field("Shader Type")), Some(4 | 5 | 6 | 16))
     {
@@ -723,13 +723,37 @@ pub(crate) fn lit_effect_material(
         return None;
     }
     let alpha = alpha?;
-    let blend = lit_transparency::effect_blend(alpha.blend.then_some((alpha.source_blend_mode, alpha.destination_blend_mode)), alpha.test, flags_1)
-        .filter(|blend| !lit_transparency::controllers_need_lit(nif, shader, *blend))?;
+    lit_transparency::effect_blend(alpha.blend.then_some((alpha.source_blend_mode, alpha.destination_blend_mode)), alpha.test, flags_1)
+        .filter(|blend| !lit_transparency::controllers_need_lit(nif, shader, *blend))
+}
+
+/// Whether a shader `lit_effect_material` keeps lit needs an alpha test in place of its blend.
+pub(crate) fn lit_shape_has_holes(
+    nif: &NifFile,
+    shader: &NifBlock,
+    shader_id: usize,
+    alpha: Option<AlphaSettings>,
+    diffuse_file: &dyn Fn(&str) -> Option<PathBuf>,
+) -> bool {
+    undrawable_blend(nif, shader, alpha).is_some()
+        && lit_transparency::has_holes(diffuse_file(&texture(&shader_texture_paths(nif, shader), 0)).as_deref(), &lit_transparency::shape_surface(nif, shader_id))
+}
+
+pub(crate) fn lit_effect_material(
+    nif: &NifFile,
+    shader: &NifBlock,
+    shader_id: usize,
+    alpha: Option<AlphaSettings>,
+    diffuse_file: &dyn Fn(&str) -> Option<PathBuf>,
+) -> Option<(bgem::BgemData, u64, u64)> {
+    let blend = undrawable_blend(nif, shader, alpha)?;
+    let flags_1 = numeric(shader.get_field("Shader Flags 1")).unwrap_or(0);
+    let flags_2 = numeric(shader.get_field("Shader Flags 2")).unwrap_or(0);
     let textures = shader_texture_paths(nif, shader);
     let diffuse = texture(&textures, 0);
     let vertex_alpha = lit_transparency::shape_has_vertex_alpha(nif, shader_id, flags_1);
     let opacity = float(shader.get_field("Alpha")).unwrap_or(1.0);
-    if !lit_transparency::shows_through(blend, opacity, diffuse_file(&diffuse).as_deref(), vertex_alpha, &lit_transparency::shape_uvs(nif, shader_id)) {
+    if !lit_transparency::shows_through(blend, opacity, diffuse_file(&diffuse).as_deref(), vertex_alpha, &lit_transparency::shape_surface(nif, shader_id)) {
         return None;
     }
     let normal = texture(&textures, 1);

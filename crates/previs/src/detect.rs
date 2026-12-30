@@ -6,7 +6,7 @@
 //! loads from the same file as the CELL (see `metadata::date_version_control`); precombined meshes and tomes
 //! belong to whichever plugin's archive provides them; previs covers 3x3 exterior clusters.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -390,6 +390,31 @@ pub fn check_index(
         .par_iter()
         .map(|(&root, member_indices)| (root, checker.check_cluster(root, member_indices, &states)))
         .collect();
+    // A block's previs also lists the merged shapes of the cells around it, by numbers that change with new
+    // precombines: a neighbour left as it was would hide the new buildings from its side of the border.
+    let mut bordering: BTreeMap<GlobalId, Vec<String>> = BTreeMap::new();
+    for state in states.iter().filter(|s| s.placement.exterior && s.findings.iter().any(|f| f.action == Action::RebuildPrecombines)) {
+        let (Some(world), Some(grid), own) = (state.placement.world, state.stamps.grid, checker.cluster_root(state)) else { continue };
+        let roots: BTreeSet<GlobalId> = around(grid)
+            .filter_map(|(x, y)| checker.grid.get(&(world, x, y)))
+            .filter_map(|id| checker.cluster_root(&states[by_id[id]]))
+            .filter(|root| Some(*root) != own)
+            .collect();
+        for root in roots {
+            bordering.entry(root).or_default().push(checker.form_key(state.id));
+        }
+    }
+    for (root, cluster) in clusters.iter_mut().filter(|(root, _)| members[root].iter().any(|&m| states[m].stamps.previs_enabled())) {
+        let Some(cells) = bordering.get(root) else { continue };
+        cluster.findings.push(checker.finding(
+            Action::RebuildPrevis,
+            "neighbour_needs_precombines",
+            format!("bordering CELL(s) need new precombines, which this previs lists: {}", cells.join(", ")),
+            None,
+            None,
+        ));
+        cluster.action = cluster.action.max(Some(Action::RebuildPrevis));
+    }
     // A member whose previs must go means the whole 3x3 is solved again.
     for (root, cluster) in clusters.iter_mut().filter(|(_, c)| c.grid.is_some()) {
         let needing: Vec<String> = members[root]
@@ -457,6 +482,10 @@ pub fn check_index(
 /// Exterior cluster root coordinate: CK groups cells `-1..=1`, `2..=4`, `-4..=-2`, ...
 pub fn cluster_center(value: i32) -> i32 {
     ((value + value.signum()) / 3) * 3
+}
+
+fn around((x, y): (i32, i32)) -> impl Iterator<Item = (i32, i32)> {
+    (-1..=1).flat_map(move |dx| (-1..=1).map(move |dy| (x + dx, y + dy)))
 }
 
 impl<'a> Checker<'a> {
@@ -923,7 +952,7 @@ impl<'a> Checker<'a> {
             .iter()
             .filter(|&&child| !combined.contains(&child))
             .filter_map(|&child| Some((child, self.index.winner(child)?)))
-            .filter(|&(child, e)| !self.base[e.plugin] && e.home == Some(state.id) && self.precombinable(child, e))
+            .filter(|&(child, e)| !self.base[e.plugin] && e.home == Some(state.id) && !self.eligibility.scripted.contains(&child) && self.precombinable(child, e))
             .count();
         if count >= threshold {
             let finding = self.finding(
@@ -1145,6 +1174,43 @@ mod tests {
             .write(f.dir.path(), "Mod.esp");
         let report = run(vec![f.master.clone(), modded], data_with_assets(f.dir.path()), CheckOptions::default());
         assert!(codes(&report).contains(&"precombined_reference_deleted"), "{:?}", codes(&report));
+    }
+
+    #[test]
+    fn a_block_bordering_a_cell_with_new_precombines_gets_new_previs() {
+        use crate::load_order::tests::{group, record};
+        let dir = tempfile::tempdir().unwrap();
+        let cell = |id: u32, x: i32, root: u32| {
+            let grid = [x, 0, 0].map(i32::to_le_bytes).concat();
+            let stamps = [
+                subrecord(b"DATA", &0u16.to_le_bytes()),
+                subrecord(b"XCLC", &grid),
+                subrecord(b"VISI", &OLD.to_le_bytes()),
+                subrecord(b"RVIS", &root.to_le_bytes()),
+                subrecord(b"PCMB", &OLD.to_le_bytes()),
+                xcri(&[0xAAAA], &[(id + 0x100, 0xAAAA)]),
+            ];
+            let inside = group(id, 6, &[group(id, 9, &[reference(id + 0x100, 0, OLD, 0x0000_0900)])]);
+            [record(b"CELL", id, 0, OLD, &stamps), inside].concat()
+        };
+        // Blocks around x = 0, 3 and 6; the mod breaks the cell at x = 1, on the border to the second.
+        let cells = [(0x810, 0, 0x810), (0x811, 1, 0x810), (0x812, 2, 0x813), (0x813, 3, 0x813), (0x814, 6, 0x814)].map(|(id, x, root)| cell(id, x, root));
+        let world = record(b"WRLD", 0x0000_0800, 0, OLD, &[subrecord(b"EDID", b"World\0")]);
+        let world_group = |cells: &[Vec<u8>]| {
+            group(u32::from_le_bytes(*b"WRLD"), 0, &[world.clone(), group(0x800, 1, &[group(0, 4, &[group(0, 5, cells)])])])
+        };
+        let master = PluginBuilder::new(PLUGIN_FLAG_ESM, &[]).push(stat(0x0000_0900)).push(world_group(&cells)).write(dir.path(), "Master.esm");
+        let deleted = group(0x811, 6, &[group(0x811, 9, &[record(b"REFR", 0x911, RECORD_FLAG_DELETED, OLD, &[])])]);
+        let touched = [record(b"CELL", 0x811, crate::load_order::RECORD_FLAG_PARTIAL, OLD, &[]), deleted].concat();
+        let modded = PluginBuilder::new(0, &["Master.esm"]).push(world_group(&[touched])).write(dir.path(), "Mod.esp");
+        let report = run(vec![master, modded], Vec::new(), CheckOptions::default());
+        let bordering: Vec<&str> = report
+            .clusters
+            .iter()
+            .filter(|c| c.findings.iter().any(|f| f.code == "neighbour_needs_precombines"))
+            .map(|c| c.form_key.as_str())
+            .collect();
+        assert_eq!(bordering, ["000813:Master.esm"]);
     }
 
     #[test]

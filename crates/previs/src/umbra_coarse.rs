@@ -8,7 +8,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rayon::prelude::*;
+use rustc_hash::FxHashSet;
 
 use crate::umbra_hierarchy::{Rect, reduce_rects};
 
@@ -134,35 +135,66 @@ struct Splitter<'a> {
 /// A way to split a cluster.
 type Parts = Vec<Vec<u32>>;
 
+/// A portal between two cells of a cluster, by their places in it.
+type Inner = (u32, u32, u8, u32);
+
 impl Splitter<'_> {
-    /// The parts of `cells` still joined when the portals `cut` picks are gone, by first cell.
-    fn parts(&self, cells: &[u32], cut: impl Fn(usize, f32) -> bool) -> Parts {
-        let slot: FxHashMap<u32, u32> = cells.iter().enumerate().map(|(k, &c)| (c, k as u32)).collect();
-        let mut parent: Vec<u32> = (0..cells.len() as u32).collect();
+    /// Each leaf cell's place in `cells`, `u32::MAX` for those not in it.
+    fn places(&self, cells: &[u32]) -> Vec<u32> {
+        let mut place = vec![u32::MAX; self.portals.len()];
+        for (k, &c) in cells.iter().enumerate() {
+            place[c as usize] = k as u32;
+        }
+        place
+    }
+
+    fn inner(&self, cells: &[u32]) -> Vec<Inner> {
+        let place = self.places(cells);
+        let mut out: Vec<Inner> = Vec::new();
         for (k, &c) in cells.iter().enumerate() {
             for p in &self.portals[c as usize] {
-                let Some(&other) = p.target.and_then(|t| slot.get(&t)) else { continue };
-                if !cut(usize::from(p.face >> 1), p.plane) {
-                    let (a, b) = (find(&mut parent, k as u32), find(&mut parent, other));
-                    parent[a.max(b) as usize] = a.min(b);
+                if let Some(other) = p.target.map(|t| place[t as usize]).filter(|&o| o != u32::MAX) {
+                    let k = k as u32;
+                    out.push((k.min(other), k.max(other), p.face >> 1, p.plane.to_bits()));
                 }
             }
         }
-        let mut out: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-        for (k, &c) in cells.iter().enumerate() {
-            out.entry(find(&mut parent, k as u32)).or_default().push(c);
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The parts of `cells` still joined when the portals `cut` picks are gone, by first cell.
+    fn parts(&self, cells: &[u32], inner: &[Inner], cut: impl Fn(usize, f32) -> bool) -> Parts {
+        let mut parent: Vec<u32> = (0..cells.len() as u32).collect();
+        for &(a, b, axis, plane) in inner {
+            if !cut(usize::from(axis), f32::from_bits(plane)) {
+                let (a, b) = (find(&mut parent, a), find(&mut parent, b));
+                parent[a.max(b) as usize] = a.min(b);
+            }
         }
-        out.into_values().collect()
+        // A part's root is its first cell, so parts come up in order.
+        let mut slot = vec![0u32; cells.len()];
+        let mut out: Parts = Vec::new();
+        for (k, &c) in cells.iter().enumerate() {
+            let root = find(&mut parent, k as u32) as usize;
+            if root == k {
+                slot[k] = out.len() as u32;
+                out.push(Vec::new());
+            }
+            out[slot[root] as usize].push(c);
+        }
+        out
     }
 
     /// Cuts a cluster at a plane. Cells reaching across it are cut out as a block.
-    fn split(&self, cells: &[u32], axis: usize, plane: f32) -> Parts {
+    fn split(&self, cells: &[u32], inner: &[Inner], axis: usize, plane: f32) -> Parts {
         let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
         for (l, h) in cells.iter().map(|&c| &self.boxes[c as usize]).filter(|(l, h)| l[axis] < plane && plane < h[axis]) {
             lo = std::array::from_fn(|a| lo[a].min(l[a]));
             hi = std::array::from_fn(|a| hi[a].max(h[a]));
         }
-        self.parts(cells, |a, p| a == axis && p == plane || p == lo[a] || p == hi[a])
+        self.parts(cells, inner, |a, p| a == axis && p == plane || p == lo[a] || p == hi[a])
     }
 
     fn splits(&self, cells: &[u32]) -> Vec<Parts> {
@@ -172,12 +204,17 @@ impl Splitter<'_> {
             .filter(|p| p.target.is_some())
             .map(|p| (usize::from(p.face >> 1), i64::from(p.plane.to_bits())))
             .collect();
+        let inner = self.inner(cells);
+        let mut split: Vec<Parts> = planes
+            .into_par_iter()
+            .map(|(axis, bits)| self.split(cells, &inner, axis, f32::from_bits(bits as u32)))
+            .filter(|parts| parts.len() > 1)
+            .collect();
         let mut seen = FxHashSet::default();
-        planes
-            .into_iter()
-            .map(|(axis, bits)| self.split(cells, axis, f32::from_bits(bits as u32)))
-            .filter(|parts| parts.len() > 1 && seen.insert(parts.clone()))
-            .collect()
+        let new: Vec<bool> = split.iter().map(|parts| seen.insert(parts)).collect();
+        let mut new = new.into_iter();
+        split.retain(|_| new.next().unwrap());
+        split
     }
 
     /// The links from `cells` to the clusters around them, by `label`.
@@ -207,12 +244,11 @@ impl Splitter<'_> {
         out
     }
 
-    /// Which of the rays in `only` get from end to end through the clusters, and which clusters each ray reaches.
-    fn spread(&self, links: &[&Link], label: &[u32], clusters: usize, only: Option<&Bits>) -> (Bits, Vec<Bits>) {
+    /// Which rays get from end to end through the clusters, and which clusters each ray reaches.
+    fn spread(&self, links: &[Link], label: &[u32], clusters: usize) -> (Bits, Vec<Bits>) {
         let words = self.rays.len().div_ceil(64);
         let mut reach = vec![vec![0u64; words]; clusters];
-        let wanted = |i: usize| only.is_none_or(|o| o[i >> 6] >> (i & 63) & 1 == 1);
-        for (i, ends) in self.ends.iter().enumerate().filter(|(i, _)| wanted(*i)) {
+        for (i, ends) in self.ends.iter().enumerate() {
             set(&mut reach[label[ends[0] as usize] as usize], i);
         }
         let mut changed = true;
@@ -235,6 +271,189 @@ impl Splitter<'_> {
             }
         }
         (arrived, reach)
+    }
+
+    /// Cluster `id` lifted out of the graph, with the rays of `views` spread through all the others.
+    fn lift(&self, id: u32, cells: &[u32], views: &Bits, links: &[Link], label: &[u32], clusters: usize) -> Lifted<'_> {
+        let mut views: Vec<u32> = (0..self.rays.len() as u32).filter(|&i| views[i as usize >> 6] >> (i & 63) & 1 == 1).collect();
+        let mut nodes = Nodes { slot: vec![u32::MAX; clusters], count: 0 };
+        let (mut around, mut reach) = self.spread_around(id, &views, links, label, &mut nodes);
+        // A ray that arrives without the cluster arrives however it is split.
+        let words = views.len().div_ceil(64);
+        let before = views.len();
+        let mut k = 0;
+        views.retain(|&i| {
+            let end = label[self.ends[i as usize][1] as usize];
+            let arrived = end != id && reach[nodes.slot[end as usize] as usize * words + (k >> 6)] >> (k & 63) & 1 == 1;
+            k += 1;
+            !arrived
+        });
+        if views.len() < before {
+            nodes = Nodes { slot: vec![u32::MAX; clusters], count: 0 };
+            (around, reach) = self.spread_around(id, &views, links, label, &mut nodes);
+        }
+        let place = self.places(cells);
+        let mut joints = Vec::new();
+        for (from, &c) in cells.iter().enumerate() {
+            for p in &self.portals[c as usize] {
+                let Some(target) = p.target else { continue };
+                let to = match place[target as usize] {
+                    u32::MAX => Side::Node(nodes.of(label[target as usize])),
+                    k => Side::Cell(k),
+                };
+                joints.push(Joint { from: from as u32, to, axis: p.face >> 1, plane: p.plane, rect: p.rect });
+            }
+        }
+        reach.resize(nodes.count as usize * views.len().div_ceil(64), 0);
+        let ends = views
+            .iter()
+            .map(|&i| {
+                self.ends[i as usize].map(|c| match place[c as usize] {
+                    u32::MAX => Side::Node(nodes.slot[label[c as usize] as usize]),
+                    k => Side::Cell(k),
+                })
+            })
+            .collect();
+        Lifted { tile: self, place, size: cells.len(), views, ends, joints, around, reach, nodes: nodes.count }
+    }
+
+    /// The links between clusters other than `id` that pass any of `views`, and what those rays reach through them,
+    /// both with one bit per entry of `views`.
+    fn spread_around(&self, id: u32, views: &[u32], links: &[Link], label: &[u32], nodes: &mut Nodes) -> (Vec<Link>, Bits) {
+        let words = views.len().div_ceil(64);
+        let mut around = Vec::new();
+        for link in links.iter().filter(|l| !l.ends.contains(&id)) {
+            let mut passes = vec![0u64; words];
+            for (k, &i) in views.iter().enumerate() {
+                passes[k >> 6] |= (link.passes[i as usize >> 6] >> (i & 63) & 1) << (k & 63);
+            }
+            if passes.iter().any(|&w| w != 0) {
+                around.push(Link { ends: link.ends.map(|e| nodes.of(e)), passes });
+            }
+        }
+        let ends: Vec<[Option<u32>; 2]> =
+            views.iter().map(|&i| self.ends[i as usize].map(|c| Some(label[c as usize]).filter(|&l| l != id).map(|l| nodes.of(l)))).collect();
+        let mut reach = vec![0u64; nodes.count as usize * words];
+        for (k, [start, _]) in ends.iter().enumerate() {
+            if let Some(node) = start {
+                reach[*node as usize * words + (k >> 6)] |= 1 << (k & 63);
+            }
+        }
+        flood(&mut reach, words, &[&around]);
+        (around, reach)
+    }
+}
+
+/// Dense numbers for the clusters around a lifted one, by cluster.
+struct Nodes {
+    slot: Vec<u32>,
+    count: u32,
+}
+
+impl Nodes {
+    fn of(&mut self, cluster: u32) -> u32 {
+        let slot = &mut self.slot[cluster as usize];
+        if *slot == u32::MAX {
+            *slot = self.count;
+            self.count += 1;
+        }
+        *slot
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Side {
+    /// A cell of the lifted cluster, by its place in it.
+    Cell(u32),
+    /// A cluster around it.
+    Node(u32),
+}
+
+struct Joint {
+    from: u32,
+    to: Side,
+    axis: u8,
+    plane: f32,
+    rect: Rect,
+}
+
+/// A cluster taken out of the graph to try its splits, and the rays only it can let through.
+struct Lifted<'a> {
+    tile: &'a Splitter<'a>,
+    place: Vec<u32>,
+    size: usize,
+    views: Vec<u32>,
+    ends: Vec<[Side; 2]>,
+    joints: Vec<Joint>,
+    around: Vec<Link>,
+    reach: Bits,
+    nodes: u32,
+}
+
+impl Lifted<'_> {
+    /// How many of the rays no longer arrive with the cluster split into `parts`.
+    fn stopped(&self, parts: &Parts) -> u32 {
+        let mut part = vec![0u32; self.size];
+        for (n, cells) in parts.iter().enumerate() {
+            cells.iter().for_each(|c| part[self.place[*c as usize] as usize] = n as u32);
+        }
+        let node = |side: Side| match side {
+            Side::Cell(k) => self.nodes + part[k as usize],
+            Side::Node(node) => node,
+        };
+        let mut crossing: Vec<((u32, u32, u8, u32), Rect)> = self
+            .joints
+            .iter()
+            .map(|j| ((node(Side::Cell(j.from)), node(j.to), j.axis, j.plane.to_bits()), j.rect))
+            .filter(|((from, to, ..), _)| from != to)
+            .collect();
+        // Stable: `reduce_rects` breaks ties by the rects' order.
+        crossing.sort_by_key(|(key, _)| *key);
+        let words = self.views.len().div_ceil(64);
+        let mut own: Vec<Link> = Vec::new();
+        let mut rects: Vec<Rect> = Vec::new();
+        for group in crossing.chunk_by(|a, b| a.0 == b.0) {
+            let (from, to, axis, plane) = group[0].0;
+            rects.clear();
+            for (_, rect) in group {
+                if !rects.contains(rect) {
+                    rects.push(*rect);
+                }
+            }
+            let mut passes = vec![0u64; words];
+            for rect in reduce_rects(&rects, self.tile.cost) {
+                for (k, &i) in self.views.iter().enumerate() {
+                    passes[k >> 6] |= u64::from(crosses(&self.tile.rays[i as usize], usize::from(axis), f32::from_bits(plane), &rect)) << (k & 63);
+                }
+            }
+            if passes.iter().any(|&w| w != 0) {
+                own.push(Link { ends: [from, to], passes });
+            }
+        }
+        let mut reach = self.reach.clone();
+        reach.resize((self.nodes as usize + parts.len()) * words, 0);
+        for (k, [start, _]) in self.ends.iter().enumerate() {
+            reach[node(*start) as usize * words + (k >> 6)] |= 1 << (k & 63);
+        }
+        flood(&mut reach, words, &[&own, &self.around]);
+        self.ends.iter().enumerate().filter(|(k, [_, end])| reach[node(*end) as usize * words + (k >> 6)] >> (k & 63) & 1 == 0).count() as u32
+    }
+}
+
+/// Spreads the rays in `reach` (`words` per node) through `links` until nothing changes.
+fn flood(reach: &mut Bits, words: usize, links: &[&[Link]]) {
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for link in links.iter().copied().flatten() {
+            let [a, b] = link.ends.map(|e| e as usize * words);
+            for (w, passes) in link.passes.iter().enumerate() {
+                let both = (reach[a + w] | reach[b + w]) & passes;
+                changed |= both & !(reach[a + w] & reach[b + w]) != 0;
+                reach[a + w] |= both;
+                reach[b + w] |= both;
+            }
+        }
     }
 }
 
@@ -291,7 +510,7 @@ pub(crate) fn cluster_cells(lo: [f32; 3], hi: [f32; 3], p: f32, portals: &[Vec<C
     });
     let tile = Splitter { portals, boxes, rays, ends, cost: 0.5 * p * p };
     let all: Vec<u32> = (0..portals.len() as u32).collect();
-    let mut clusters = tile.parts(&all, |_, _| false);
+    let mut clusters = tile.parts(&all, &tile.inner(&all), |_, _| false);
     let mut label = vec![0u32; portals.len()];
     let name = |label: &mut [u32], cells: &[u32], id: usize| cells.iter().for_each(|&c| label[c as usize] = id as u32);
     for (id, cells) in clusters.iter().enumerate() {
@@ -300,7 +519,7 @@ pub(crate) fn cluster_cells(lo: [f32; 3], hi: [f32; 3], p: f32, portals: &[Vec<C
     let mut links: Vec<Link> = Vec::new();
     let mut splits: Vec<Option<Vec<Parts>>> = clusters.iter().map(|_| None).collect();
     while tile.rays.len() >= enough as usize {
-        let (arrived, reach) = tile.spread(&links.iter().collect::<Vec<_>>(), &label, clusters.len(), None);
+        let (arrived, reach) = tile.spread(&links, &label, clusters.len());
         let mut charged: Vec<(u32, usize, Bits)> = reach
             .into_iter()
             .enumerate()
@@ -316,24 +535,18 @@ pub(crate) fn cluster_cells(lo: [f32; 3], hi: [f32; 3], p: f32, portals: &[Vec<C
             if count <= most {
                 break;
             }
-            let cells = std::mem::take(&mut clusters[id]);
-            let around: Vec<&Link> = links.iter().filter(|l| !l.ends.contains(&(id as u32))).collect();
-            for parts in splits[id].get_or_insert_with(|| tile.splits(&cells)) {
-                let ids: Vec<usize> = (0..parts.len()).map(|k| if k == 0 { id } else { clusters.len() + k - 1 }).collect();
-                for (part, &new) in parts.iter().zip(&ids) {
-                    name(&mut label, part, new);
-                }
-                let own: Vec<Link> = parts.iter().flat_map(|part| tile.links(part, &label)).collect();
-                let through: Vec<&Link> = around.iter().copied().chain(&own).collect();
-                let (still, _) = tile.spread(&through, &label, clusters.len() + parts.len() - 1, Some(&views));
-                let stopped = count - ones(&still);
+            let lifted = tile.lift(id as u32, &clusters[id], &views, &links, &label, clusters.len());
+            if lifted.views.len() as u32 <= most {
+                continue;
+            }
+            let splits = splits[id].get_or_insert_with(|| tile.splits(&clusters[id]));
+            let stopped: Vec<u32> = splits.par_iter().map(|parts| lifted.stopped(parts)).collect();
+            for (parts, stopped) in splits.iter().zip(stopped) {
                 if stopped > most {
                     most = stopped;
                     best = Some((id, parts.clone()));
                 }
             }
-            name(&mut label, &cells, id);
-            clusters[id] = cells;
         }
         let Some((id, parts)) = best else { break };
         links.retain(|l| !l.ends.contains(&(id as u32)));
@@ -413,5 +626,70 @@ mod tests {
             list.remove(0);
         }
         assert_eq!(cluster(&portals), [0, 1]);
+    }
+
+    /// `n` cubed cells, each joined to its neighbours by a random opening or none.
+    fn cave(n: usize, random: &mut impl FnMut(u32) -> u32) -> Vec<Vec<CellPortal>> {
+        let size = EDGE / n as f32;
+        let mut out: Vec<Vec<CellPortal>> = (0..n * n * n).map(|_| Vec::new()).collect();
+        for c in 0..out.len() {
+            let at = [c % n, c / n % n, c / (n * n)];
+            for axis in 0..3 {
+                let low = [(axis + 1) % 3, (axis + 2) % 3].map(|a| at[a] as f32 * size);
+                let whole = (low, low.map(|l| l + size));
+                for (side, wall) in [(0, 0), (1, n - 1)] {
+                    if at[axis] == wall {
+                        out[c].push(CellPortal { target: None, face: (axis * 2 + side) as u8, plane: side as f32 * EDGE, rect: whole });
+                    }
+                }
+                if at[axis] + 1 < n && random(4) > 0 {
+                    let from = low.map(|l| l + random(8) as f32 / 8.0 * size);
+                    let rect = (from, std::array::from_fn(|k| (from[k] + (1 + random(8)) as f32 / 8.0 * size).min(whole.1[k])));
+                    let (other, plane) = (c + n.pow(axis as u32), (at[axis] + 1) as f32 * size);
+                    out[c].push(CellPortal { target: Some(other as u32), face: (axis * 2 + 1) as u8, plane, rect });
+                    out[other].push(CellPortal { target: Some(c as u32), face: (axis * 2) as u8, plane, rect });
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_lifted_cluster_stops_the_rays_the_whole_graph_stops() {
+        let mut state = 7u32;
+        let mut random = move |below: u32| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 16) % below
+        };
+        let mut stops = 0;
+        for _ in 0..4 {
+            let portals = cave(4, &mut random);
+            let (rays, _) = sample_rays([0.0; 3], [EDGE; 3], f64::from(EDGE / 4.0));
+            let ends = rays.iter().map(|_| [random(64), random(64)]).collect();
+            let boxes = vec![([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]); 64];
+            let tile = Splitter { portals: &portals, boxes, rays, ends, cost: 0.5 * (EDGE / 16.0).powi(2) };
+            // Slabs of 16 cells, so the lifted one has clusters on both sides.
+            let mut clusters: Parts = (0..4).map(|slab| (slab * 16..slab * 16 + 16).collect()).collect();
+            let mut label: Vec<u32> = (0..64).map(|c| c / 16).collect();
+            let links = |clusters: &Parts, label: &[u32]| clusters.iter().flat_map(|cells| tile.links(cells, label)).collect::<Vec<_>>();
+            let before = links(&clusters, &label);
+            let (arrived, reach) = tile.spread(&before, &label, 4);
+            let views: Bits = reach[1].iter().zip(&arrived).map(|(r, a)| r & a).collect();
+            let lifted = tile.lift(1, &clusters[1], &views, &before, &label, 4);
+            let whole = clusters[1].clone();
+            for parts in tile.splits(&whole) {
+                clusters.truncate(4);
+                for (k, part) in parts.iter().enumerate() {
+                    let id = if k == 0 { 1 } else { clusters.len() };
+                    if k == 0 { clusters[1] = part.clone() } else { clusters.push(part.clone()) }
+                    part.iter().for_each(|&c| label[c as usize] = id as u32);
+                }
+                let (still, _) = tile.spread(&links(&clusters, &label), &label, clusters.len());
+                let gone = views.iter().zip(&still).map(|(v, s)| (v & !s).count_ones()).sum::<u32>();
+                assert_eq!(lifted.stopped(&parts), gone);
+                stops += gone;
+            }
+        }
+        assert!(stops > 0, "some split has to stop a ray");
     }
 }

@@ -33,7 +33,7 @@ pub(crate) const FO4_CLUTTER_LAYER: u8 = 4;
 pub(crate) const FO4_STATIC_LAYER: u8 = 1;
 
 /// Trigger volumes must stay volume-like: as triangle surfaces they behave like invisible platforms in FO4.
-const FO4_TRIGGER_LAYER: u8 = 12;
+pub(crate) const FO4_TRIGGER_LAYER: u8 = 12;
 
 /// Other FO4 non-physical volume layers that, like `L_TRIGGER`, must stay convex phantoms: the engine treats a
 /// triangle-surface `hknpCompressedMeshShape` as solid world geometry regardless of layer, so rebuilding one makes an

@@ -26,7 +26,8 @@ use crate::combined_physics::{
 };
 use crate::csg::GeometryWriter;
 use crate::error::{PrevisError, Result};
-use crate::group::{GroupRequest, GroupSource, SourceModel, build_group_inspected};
+use crate::exterior_draws;
+use crate::group::{GroupRequest, GroupSource, SourceModel, group_buckets, write_group};
 use crate::plugin::{LoadOrder, Plugin, RecordRef, read_u32};
 use crate::precombine::{
     CellPrecombine, Context, ExcludedReference, SourceCache, exterior_persistent_references, plan_cell,
@@ -63,9 +64,19 @@ pub struct PrecombineRequest {
     /// space cells, whose content sits hundreds of thousands of units apart.
     #[serde(default)]
     pub skip_own_cells: Vec<u32>,
+    /// Join shapes of one look across the group files of an exterior CELL (see `exterior_draws`).
+    #[serde(default = "join_by_default")]
+    pub join_exterior_shapes: bool,
+    /// Let shadow-only shapes cast for the solid shapes of an exterior CELL (see `exterior_draws`).
+    #[serde(default)]
+    pub share_exterior_shadows: bool,
     /// Read the plugin from this file (a stamped copy); `plugin` then only names it.
     #[serde(skip)]
     pub read_from: Option<PathBuf>,
+}
+
+fn join_by_default() -> bool {
+    true
 }
 
 /// shortcut: placeholder (the registry's base) until the sampler measures a CELL's plan and
@@ -355,7 +366,9 @@ pub fn generate_with(request: &PrecombineRequest, jobs: &StageJobs, progress: &(
         let build = |index: usize, cx: &JobCx<'_>| {
             let (plan, offsets) = &placed[index];
             let mesh_dir = plugin.precombined_dir(plan.cell_form_id);
-            build_and_write_cell(plan, offsets, &geometry_name, &mesh_dir, &timed, cx)
+            let exterior = plugin.cells.get(&plan.cell_form_id).is_some_and(|t| t.world.is_some());
+            let draws = ExteriorDraws { join: exterior && request.join_exterior_shapes, share_shadows: exterior && request.share_exterior_shadows };
+            build_and_write_cell(plan, offsets, &geometry_name, &mesh_dir, draws, &timed, cx)
         };
         let items = placed.iter().enumerate().map(|(index, (plan, _))| (index, job_key(plan.cell_form_id))).collect();
         let built: Vec<Result<Built>> = jobs.run::<Cell, _, _>(items, |_| CELL_JOB_BYTES, &build, &|| {})?.into_iter().collect::<Result<_>>()?;
@@ -557,7 +570,8 @@ impl GeometryPlacer {
     }
 
     /// Offsets per source per retained shape, or `None` (placing nothing)
-    /// when the CELL's new geometry would pass the u32 offsets.
+    /// when the CELL's new geometry would pass the u32 offsets. A source no
+    /// group uses gets none: only its references were left out, not its model.
     fn place(&mut self, plan: &CellPrecombine) -> Result<Option<Vec<Vec<u32>>>> {
         use sha2::{Digest, Sha256};
         let address = |model: &Arc<SourceModel>| Arc::as_ptr(model) as usize;
@@ -565,7 +579,11 @@ impl GeometryPlacer {
         let mut new_models: FxHashMap<usize, (Arc<SourceModel>, Vec<u64>)> = FxHashMap::default();
         let mut new_content: FxHashMap<[u8; 32], u64> = FxHashMap::default();
         let mut appended = Vec::new();
-        for source in &plan.sources {
+        let mut grouped = vec![false; plan.sources.len()];
+        for member in plan.groups.iter().flat_map(|group| &group.members) {
+            grouped[plan.bases[member.base].sources.clone()].fill(true);
+        }
+        for (source, _) in plan.sources.iter().zip(&grouped).filter(|&(_, &grouped)| grouped) {
             let key = address(&source.model);
             if self.by_model.contains_key(&key) || new_models.contains_key(&key) {
                 continue;
@@ -597,8 +615,18 @@ impl GeometryPlacer {
         for (key, (model, offsets)) in new_models {
             self.by_model.insert(key, (model, offsets.into_iter().map(|o| o as u32).collect()));
         }
-        Ok(Some(plan.sources.iter().map(|source| self.by_model[&address(&source.model)].1.clone()).collect()))
+        let offsets = plan.sources.iter().zip(&grouped).map(|(source, &grouped)| {
+            if grouped { self.by_model[&address(&source.model)].1.clone() } else { Vec::new() }
+        });
+        Ok(Some(offsets.collect()))
     }
+}
+
+/// What [`exterior_draws`] does to a CELL's shapes; nothing for an interior.
+#[derive(Clone, Copy, Default)]
+struct ExteriorDraws {
+    join: bool,
+    share_shadows: bool,
 }
 
 type Built = (Vec<GroupOutput>, Option<PhysicsOutput>, Result<Vec<cdx::Row>>);
@@ -608,10 +636,11 @@ fn build_and_write_cell(
     offsets: &[Vec<u32>],
     geometry_name: &str,
     mesh_dir: &str,
+    draws: ExteriorDraws,
     timed: &(dyn Fn(usize, Instant) -> u64 + Sync),
     cx: &JobCx<'_>,
 ) -> Result<Result<Built>> {
-    let cell = match build_cell(plan, offsets, geometry_name, mesh_dir, timed) {
+    let cell = match build_cell(plan, offsets, geometry_name, mesh_dir, draws, timed) {
         Ok(cell) => cell,
         Err(error) => return Ok(Err(error)),
     };
@@ -659,12 +688,13 @@ fn build_cell(
     offsets: &[Vec<u32>],
     geometry_name: &str,
     mesh_dir: &str,
+    draws: ExteriorDraws,
     timed: &(dyn Fn(usize, Instant) -> u64 + Sync),
 ) -> Result<CellOutputs> {
     let context = format!("CELL {:08X}", plan.cell_form_id);
     // A dense CELL is thousands of groups: split it so it does not hold its batch back alone.
     let (groups, physics) = rayon::join(
-        || build_cell_groups(plan, offsets, geometry_name, mesh_dir, timed),
+        || build_cell_groups(plan, offsets, geometry_name, mesh_dir, draws, timed),
         || {
             let started = Instant::now();
             let physics = build_cell_physics(plan, mesh_dir);
@@ -717,11 +747,11 @@ fn build_cell_groups(
     offsets: &[Vec<u32>],
     geometry_name: &str,
     mesh_dir: &str,
+    draws: ExteriorDraws,
     timed: &(dyn Fn(usize, Instant) -> u64 + Sync),
 ) -> Result<Vec<StagedOutput>> {
-    let total = AtomicUsize::new(0);
-    let groups: Vec<Result<_>> = plan.groups.par_iter().map(|group| {
-        let started = Instant::now();
+    let context = |e: PrevisError| e.with_context(&format!("CELL {:08X}", plan.cell_form_id));
+    let requests: Vec<GroupRequest> = plan.groups.iter().map(|group| {
         let mut sources = Vec::new();
         for member in &group.members {
             for index in plan.bases[member.base].sources.clone() {
@@ -743,13 +773,33 @@ fn build_cell_groups(
         // The export bytes are CK's uninitialised pointer residue; the first
         // member's base type decides which of the two observed values to use.
         let export_info = plan.bases[group.members[0].base].export_info;
-        let (bytes, resource_rows) = build_group_inspected(&GroupRequest {
+        GroupRequest {
             root_name: group.root_name.clone(),
             sources,
             psg_file_name: geometry_name.to_string(),
             export_info,
-        }, |nif| cdx::group_rows(plan.cell_form_id, group.mesh_id, nif))
-        .map_err(|e| e.with_context(&format!("CELL {:08X}", plan.cell_form_id)))?;
+        }
+    }).collect();
+    let mut first_source = 0;
+    let mut buckets = Vec::with_capacity(requests.len());
+    for request in &requests {
+        buckets.push(group_buckets(&request.sources, first_source).map_err(context)?);
+        first_source += request.sources.len();
+    }
+    let started = Instant::now();
+    let mesh_ids: Vec<u32> = plan.groups.iter().map(|g| g.mesh_id).collect();
+    if draws.join {
+        exterior_draws::join_groups(&mesh_ids, &mut buckets);
+    }
+    if draws.share_shadows {
+        exterior_draws::share_shadows(&mesh_ids, &mut buckets);
+    }
+    timed(0, started);
+    let total = AtomicUsize::new(0);
+    let groups: Vec<Result<_>> = (&plan.groups, &requests, &buckets).into_par_iter().map(|(group, request, buckets)| {
+        let started = Instant::now();
+        let (bytes, resource_rows) =
+            write_group(request, buckets, |nif| cdx::group_rows(plan.cell_form_id, group.mesh_id, nif)).map_err(context)?;
         let output = GroupOutput {
             mesh_id: group.mesh_id,
             relative_path: format!("{mesh_dir}\\{}.NIF", group.root_name),
@@ -814,7 +864,7 @@ mod tests {
         let jobs = local.jobs();
         let run = |plan: &CellPrecombine| jobs.run::<Cell, _, _>(
             vec![((), "cell".into())], |_| 0,
-            &|(), cx| build_and_write_cell(plan, &[vec![]], "Test - Geometry.csg", "Meshes", &|_, _| 0, cx),
+            &|(), cx| build_and_write_cell(plan, &[vec![]], "Test - Geometry.csg", "Meshes", ExteriorDraws::default(), &|_, _| 0, cx),
             &|| {},
         ).unwrap().pop().unwrap().unwrap();
         plan.groups[1].members[0].instances.clear();
@@ -825,6 +875,56 @@ mod tests {
         let (groups, _, _) = run(&plan).unwrap();
         assert_eq!(groups.iter().map(|g| g.mesh_id).collect::<Vec<_>>(), [1, 2]);
         assert_eq!(jobs.sink.receipts().len(), 2);
+    }
+
+    #[test]
+    fn a_model_no_group_uses_stays_out_of_the_shared_geometry() {
+        use crate::f32ops::Transform;
+        use crate::group::EXPORT_INFO_STAT;
+        use crate::precombine::{GroupMember, PlannedBase, PlannedGroup, PlannedSource};
+        use crate::swap::SwapLayers;
+        use nif_core_native::model::NifValue;
+
+        let fields = |values: Vec<(&str, NifValue)>| NifValue::Struct(values.into_iter().map(|(k, v)| (k.to_string(), v)).collect());
+        let vector = |v: [f64; 3]| fields(vec![("x", NifValue::Float(v[0])), ("y", NifValue::Float(v[1])), ("z", NifValue::Float(v[2]))]);
+        let assets = AssetResolver::new(vec![], &[]).unwrap();
+        let source = |size: f64| {
+            let mut nif = NifFile::new("fo4");
+            let shader = nif.add_block("BSEffectShaderProperty", None);
+            let shape = nif.add_block("BSTriShape", None);
+            nif.blocks[0].set_field("Children", NifValue::Array(vec![NifValue::Ref(shape as i32)]));
+            nif.blocks[0].set_field("Num Children", NifValue::UInt(1));
+            for (name, value) in [
+                ("Scale", NifValue::Float(1.0)),
+                ("Shader Property", NifValue::Ref(shader as i32)),
+                ("Bounding Sphere", fields(vec![("Center", vector([0.0; 3])), ("Radius", NifValue::Float(size))])),
+                ("Vertex Desc", NifValue::UInt(0x0000_9000_0002_0003)),
+                ("Num Vertices", NifValue::UInt(3)),
+                ("Num Triangles", NifValue::UInt(1)),
+                ("Data Size", NifValue::UInt(42)),
+                ("Vertex Data", NifValue::Array(vec![fields(vec![("Vertex", vector([size; 3]))]); 3])),
+                ("Triangles", NifValue::Array(vec![fields(vec![("v1", NifValue::UInt(0)), ("v2", NifValue::UInt(1)), ("v3", NifValue::UInt(2))])])),
+            ] {
+                nif.blocks[shape].set_field(name, value);
+            }
+            let model = SourceModel::load("Tri.nif", &nif.to_bytes().unwrap(), &assets, SwapLayers::default(), None).unwrap();
+            assert_eq!(model.shapes.len(), 1);
+            PlannedSource { model: Arc::new(model), component: None, base_record_flags: 0, leaf: None, editor_id: "Test".into(), merges_collision: false }
+        };
+        let mut plan = CellPrecombine {
+            cell_form_id: 0x800,
+            sources: vec![source(1.0), source(2.0)],
+            bases: (0..2).map(|i| PlannedBase { sources: i..i + 1, export_info: EXPORT_INFO_STAT }).collect(),
+            groups: vec![PlannedGroup { mesh_id: 1, root_name: "00000800_00000001_OC".into(), members: vec![GroupMember { base: 1, instances: vec![Transform::IDENTITY] }] }],
+            placements: vec![], xcri: Default::default(), excluded: vec![],
+        };
+        let used = plan.sources[1].model.shapes[0].geometry.len() as u64;
+        let dir = tempfile::tempdir().unwrap();
+        let mut placer = GeometryPlacer::new(GeometryWriter::create(&dir.path().join("Test - Geometry.csg")).unwrap());
+        assert_eq!(placer.place(&plan).unwrap().unwrap(), [vec![], vec![0]]);
+        assert_eq!(placer.writer.data_bytes(), used);
+        plan.groups[0].members[0].base = 0;
+        assert_eq!(placer.place(&plan).unwrap().unwrap(), [vec![used as u32], vec![]], "a later CELL that groups it adds it");
     }
 
     #[test]

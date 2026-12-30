@@ -21,9 +21,6 @@ pub struct ParseResult {
     pub script_docstring: String,
     /// `Group ... EndGroup` declarations in source order, threaded to codegen for the FO4 debug property-group table.
     pub property_groups: Vec<ParsedGroup>,
-    /// Names of same-script `Struct` declarations (their bodies are discarded), used by codegen to qualify
-    /// struct-typed fields as `script#struct`.
-    pub struct_names: Vec<String>,
 }
 
 /// A `Group NAME flags { doc } ... EndGroup` declaration for the FO4 debug property-group table. Its members stay
@@ -80,7 +77,6 @@ pub fn parse_script(src: &str) -> ParseResult {
         ast,
         script_docstring: std::mem::take(&mut p.script_docstring),
         property_groups: std::mem::take(&mut p.property_groups),
-        struct_names: std::mem::take(&mut p.struct_names),
         errors: p.errors,
     }
 }
@@ -94,7 +90,6 @@ struct Parser {
     docs: Vec<DocComment>,
     script_docstring: String,
     property_groups: Vec<ParsedGroup>,
-    struct_names: Vec<String>,
     /// Sorted lines holding at least one non-newline token.
     token_lines: Vec<u32>,
 }
@@ -116,7 +111,6 @@ impl Parser {
             docs,
             script_docstring: String::new(),
             property_groups: Vec::new(),
-            struct_names: Vec::new(),
         }
     }
 
@@ -476,7 +470,6 @@ impl Parser {
                 "Unknown".into()
             }
         };
-        self.struct_names.push(name.clone());
         self.skip_newlines();
         let mut members = Vec::new();
         while !self.at_eof() && !matches!(self.peek(), TokenKind::KwEndStruct) {

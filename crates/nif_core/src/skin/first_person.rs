@@ -282,9 +282,9 @@ pub fn first_person_model_path(third_person: &str) -> String {
 /// keep none, unskinned shapes included. Returns whether any arm geometry is left.
 pub fn cut_to_arms(nif: &mut NifFile) -> bool {
     cut_shapes(nif, |shape, influences, triangles, bone_names| {
-        let tight_sleeve = pipboy_on_triangles(shape);
+        let loose_sleeve = loose_sleeve_triangles(shape);
         let (source_index, triangles): (Vec<usize>, Vec<[u32; 3]>) =
-            triangles.iter().copied().enumerate().filter(|(t, _)| !tight_sleeve.contains(t)).unzip();
+            triangles.iter().copied().enumerate().filter(|(t, _)| !loose_sleeve.contains(t)).unzip();
         arm_triangles(influences, &triangles, bone_names).map_or_else(Vec::new, |(kept, _)| kept.into_iter().map(|t| source_index[t]).collect())
     })
 }
@@ -340,9 +340,9 @@ pub(crate) fn cut_shapes(nif: &mut NifFile, keep: impl Fn(&crate::model::NifBloc
     true
 }
 
-/// Triangles of the Pip-Boy sub-segment 160 (the tight sleeve copy `skin_retarget` adds). A first-person model has no
-/// sub-segments, so the copy would draw over the sleeve.
-fn pipboy_on_triangles(shape: &crate::model::NifBlock) -> HashSet<usize> {
+/// Triangles of the Pip-Boy sub-segment 60 (the sleeve `skin_retarget` adds a tight copy 160 of). A first-person model has no
+/// sub-segments and its player wears the Pip-Boy, whose screen a bulky loose sleeve covers.
+fn loose_sleeve_triangles(shape: &crate::model::NifBlock) -> HashSet<usize> {
     let per_segment: Vec<i64> = match shape.get_field("Segment Data") {
         Some(NifValue::Struct(data)) => value_array(data.get("Per Segment Data"))
             .iter()
@@ -360,7 +360,7 @@ fn pipboy_on_triangles(shape: &crate::model::NifBlock) -> HashSet<usize> {
         let NifValue::Struct(fields) = segment else { continue };
         for sub in value_array(fields.get("Sub Segment")) {
             if let NifValue::Struct(sub) = sub
-                && per_segment.get(entry) == Some(&160)
+                && per_segment.get(entry) == Some(&60)
             {
                 let start = sub.get("Start Index").map(NifValue::as_i64).unwrap_or(0).max(0) as usize / 3;
                 let count = sub.get("Num Primitives").map(NifValue::as_i64).unwrap_or(0).max(0) as usize;
@@ -902,7 +902,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tight_pipboy_copy_is_not_part_of_the_first_person_sleeve() {
+    fn the_first_person_sleeve_is_the_tight_pipboy_copy() {
         let entry = |user: u64| NifValue::Struct(IndexMap::from([("User Index".to_string(), NifValue::UInt(user))]));
         let sub = |start: u64, count: u64| {
             NifValue::Struct(IndexMap::from([("Start Index".to_string(), NifValue::UInt(start * 3)), ("Num Primitives".to_string(), NifValue::UInt(count))]))
@@ -920,7 +920,7 @@ mod tests {
             "Segment Data",
             NifValue::Struct(IndexMap::from([("Per Segment Data".to_string(), NifValue::Array(vec![entry(0), entry(1), entry(60), entry(160)]))])),
         );
-        assert_eq!(pipboy_on_triangles(&shape), HashSet::from([5, 6]));
+        assert_eq!(loose_sleeve_triangles(&shape), HashSet::from([3, 4]));
     }
 
 }

@@ -7,6 +7,7 @@
 mod body_conform;
 pub(crate) use body_conform::closest_on_triangle;
 mod body_morph;
+mod body_part_segments;
 mod head_gear;
 mod layers;
 mod pipboy_sleeve;
@@ -19,8 +20,8 @@ pub use power_armor::{EnvelopeReport, PowerArmorPiece, add_power_armor_connect_p
 
 use std::collections::{HashMap, HashSet};
 
-use crate::model::{NifFile, NifValue};
-use crate::skeleton_repose::{BindMatrix, local_of, mat4_affine_inverse, mat4_mul, node_order_and_parents};
+use crate::model::{NifBlock, NifFile, NifValue};
+use crate::skeleton_repose::{BindMatrix, local_of, mat4_affine_inverse, mat4_mul, node_order_and_parents, set_local};
 
 /// FO4 limb bone -> the joints that can end its segment, best first (a sleeve skin without hand weights has no
 /// source hand joint, so its wrist twist ends the segment). Torso bones stay as authored: source and FO4 spines
@@ -468,6 +469,9 @@ fn mirror_missing_segment_joints(source: &mut HashMap<String, [f64; 3]>) {
 const LEGACY_REST_FOREARMS: &[(&str, &str, [f64; 3], [f64; 3])] = &[
     ("larm_forearm1", "larm_hand", [-29.0237, -3.6800, 94.3773], [-44.3271, -0.2265, 85.2929]),
     ("rarm_forearm1", "rarm_hand", [29.0238, -3.6800, 94.3773], [44.3271, -0.2264, 85.2929]),
+    // The rig the power armor gauntlets are bound to: same wrist, elbow 2 units further out.
+    ("larm_forearm1", "larm_hand", [-30.8500, -3.0400, 93.6500], [-44.3300, -0.3400, 85.1400]),
+    ("rarm_forearm1", "rarm_hand", [30.8500, -3.0400, 93.6500], [44.3300, -0.3400, 85.1400]),
 ];
 
 /// A forearm whose skin weights neither hand has no segment end on either side; translated only, its sleeve keeps
@@ -676,6 +680,12 @@ pub(crate) fn retarget_with_reference(nif: &mut NifFile, reference: &SkinReferen
     body_morph::weld_seam_weights(nif, &seamed, &reference.parents);
     body_morph::settle_stray_weights(nif, &seamed, &reference.parents);
     let shapes = skinned_shapes(nif);
+    let under_skin = if reference.outfit.is_some() {
+        let shown: Vec<_> = shapes.iter().filter(|shape| drawn.contains(&shape.shape)).cloned().collect();
+        layers::drop_cloth_under_skin(nif, &shown, reference.neck.as_ref().map_or(&[], |seam| &seam.points))
+    } else {
+        HashSet::new()
+    };
     let layered: Vec<_> = shapes.iter().filter(|shape| drawn.contains(&shape.shape) && !is_skin_textured(nif, shape)).cloned().collect();
     let (layer_pins, fold_pins) = if reference.outfit.is_some() { (layers::pin_layers(nif, &layered), layers::pin_folds(nif, &layered)) } else { Default::default() };
     let mut retargeted = Vec::new();
@@ -737,12 +747,18 @@ pub(crate) fn retarget_with_reference(nif: &mut NifFile, reference: &SkinReferen
         report.shapes += 1;
         retargeted.push(shape);
     }
+    let (skin, cloth): (Vec<_>, Vec<_>) = retargeted.iter().cloned().partition(|shape| is_skin_textured(nif, shape));
+    let mut skin_covers = Vec::new();
+    let mut before_conform = HashMap::new();
+    if reference.outfit.is_some() && !skin.is_empty() {
+        skin_covers = layers::pin_covers(nif, &retargeted, layers::LOOSE_REACH);
+        let lining: HashSet<(usize, usize)> = under_skin.iter().flat_map(|&(shape, t)| t.map(|v| (shape, v))).collect();
+        skin_covers.retain(|cover| lining.contains(&cover.vertex()) && skin.iter().any(|s| s.shape == cover.over()));
+        before_conform = layers::positions(nif, &cloth);
+    }
     // A race-skin body replaces the FO4 body rather than covering it, so it is not conformed to it.
     if let Some(outfit) = &reference.outfit {
         fit_feet(nif, &retargeted, &outfit.feet);
-        // Skin strips an outfit embeds (the bare chest in an open vest) are not conformed to the body: beside the cloth
-        // they z-fight, so they keep their source place and are tucked behind the cloth after the neck and head fits.
-        let cloth: Vec<_> = retargeted.iter().filter(|shape| !is_skin_textured(nif, shape)).cloned().collect();
         // Trousers in one mesh with the coat over them: FO4's wider hips push them out through the coat, so they are
         // pushed back under it. Under its own shape only from the waist down (higher, a shirt collar's folds would
         // move a bandana); under another shape up to `LOOSE_REACH`.
@@ -756,13 +772,22 @@ pub(crate) fn retarget_with_reference(nif: &mut NifFile, reference: &SkinReferen
         let before = layers::positions(nif, &cloth);
         report.conformed_vertices = body_conform::conform_to_body(nif, &cloth, &outfit.body, body_conform::CLEARANCE);
         report.conformed_vertices += layers::keep_covered(nif, &cloth, &covers, &before);
+        // The bare skin an outfit embeds lies on the body itself, under the cloth's clearance. Left at its source girth, it
+        // stands off the armholes and neckline of the cloth that was pushed out.
+        report.conformed_vertices += body_conform::conform_to_body(nif, &skin, &outfit.body, 0.0);
     }
     if let Some(seam) = &reference.neck {
-        for shape in &retargeted {
-            report.neck_vertices += snap_neck_ring(nif, shape, seam);
+        // Where an outfit's bare skin closes the neck itself, the necklines, straps and collars over it have no gap to close:
+        // welded too, they slide up over the bare chest.
+        let bare: usize = skin.iter().map(|shape| snap_ring(nif, shape, seam, true, NECK_LOOP_MAX_MEAN, |_| true).unwrap_or(0)).sum();
+        report.neck_vertices += bare;
+        if bare == 0 || reference.outfit.is_none() {
+            for shape in &cloth {
+                report.neck_vertices += snap_neck_ring(nif, shape, seam);
+            }
         }
     }
-    let on_neck_seam = reference.neck.as_ref().map_or_else(Vec::new, |seam| seam_vertices(nif, &retargeted, seam));
+    let mut on_seams = reference.neck.as_ref().map_or_else(Vec::new, |seam| seam_vertices(nif, &retargeted, seam));
     // A model with its own hands (gauntlets, Skyrim's bandit gloves with their bare hand) meets those, not the target's.
     let own_hands = retargeted.iter().any(|shape| vertex_views(nif, shape.shape).iter().any(|v| v.bones.iter().any(|&(bone, _)| shape.bones.get(bone).is_some_and(|name| is_finger(name)))));
     for shape in retargeted.iter().filter(|_| !own_hands) {
@@ -770,6 +795,7 @@ pub(crate) fn retarget_with_reference(nif: &mut NifFile, reference: &SkinReferen
             report.wrist_vertices += snap_wrist_ring(nif, shape, wrist);
         }
     }
+    on_seams.extend(reference.wrists.iter().flat_map(|seam| seam_vertices(nif, &skin, seam)));
     // After the weld, so a collar raised over the seam is kept out of the head's neck.
     if let Some(head) = reference.outfit.as_ref().and_then(|outfit| outfit.head.as_ref()) {
         let mut covers = layers::pin_covers(nif, &layered, layers::LAYER_REACH);
@@ -779,12 +805,12 @@ pub(crate) fn retarget_with_reference(nif: &mut NifFile, reference: &SkinReferen
         report.conformed_vertices += layers::keep_covered(nif, &layered, &covers, &before);
     }
     if reference.outfit.is_some() {
-        let (skin, cloth): (Vec<_>, Vec<_>) = retargeted.iter().cloned().partition(|shape| is_skin_textured(nif, shape));
-        report.conformed_vertices += body_conform::tuck_skin_behind_cloth(nif, &skin, &cloth);
+        report.conformed_vertices += layers::keep_covered(nif, &cloth, &skin_covers, &before_conform);
+        report.conformed_vertices += body_conform::tuck_skin_behind_cloth(nif, &skin, &cloth, &under_skin);
     }
     report.conformed_vertices += layers::restore_layers(nif, &layered, &layer_pins, &fold_pins);
     // The head conform pushes the welded ring off the neck it meets, and the coat's lining shows through the gap.
-    for (shape, vertex, position) in on_neck_seam {
+    for (shape, vertex, position) in on_seams {
         let Some(NifValue::Array(vertices)) = nif.blocks[shape].fields.get_mut("Vertex Data") else { continue };
         let Some(NifValue::Struct(fields)) = vertices.get_mut(vertex) else { continue };
         if let Some(value) = fields.get_mut("Vertex") {
@@ -799,6 +825,10 @@ pub(crate) fn retarget_with_reference(nif: &mut NifFile, reference: &SkinReferen
                 report.wrist_vertices += snap_wrist_ring(nif, shape, wrist);
             }
         }
+    }
+    // Head gear too, which the retarget above leaves alone; before the sleeves, which cut the left arm further.
+    for shape in skinned_shapes(nif) {
+        body_part_segments::split_by_body_part(nif, &shape);
     }
     // A naked race-skin body has no 60/160 sleeve, like vanilla malebody.nif.
     if let Some(forearm) = reference.outfit.as_ref().and_then(|outfit| outfit.forearm.as_ref()) {
@@ -893,6 +923,8 @@ const HORIZONTAL: [[f64; 3]; 2] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
 
 const NECK_SEAM_RADIUS: f64 = 12.0;
 const NECK_LOOP_MAX_MEAN: f64 = 5.0;
+/// How much further than the nearest edge point beside it a patch's neck side runs off the seam.
+const PATCH_RIM: f64 = 1.5;
 /// Vertices this far from the snapped loop follow it partly (smoothstep), so the collar or sleeve is not sheared.
 const NECK_FALLOFF: f64 = 6.0;
 /// Cloth standing this far over a neck ring's vertex, this close beside it, is a collar with the ring as its lining's lower edge.
@@ -1012,14 +1044,31 @@ fn posed_vertices(body: &NifFile, shape: &SkinnedShape, worlds: &HashMap<String,
         .collect()
 }
 
-/// The body's vertices posed on `skeleton` (model space) with their weights by lowercase bone name, the
-/// `_skin` helpers HumanRace scales by NPC weight folded into the skeleton bone they hang from.
+pub(crate) struct BodyWeight {
+    pub bone: String,
+    /// `bone`, or the animated bone a `_skin` helper hangs from.
+    pub core: String,
+    pub weight: f64,
+}
+
+/// [`posed_body_weights`] with the `_skin` helpers HumanRace scales by NPC weight folded into the bone they hang from.
 pub(crate) fn posed_body_core_weights(body: &NifFile, skeleton: &NifFile) -> Vec<([f64; 3], Vec<(String, f64)>)> {
+    posed_body_weights(body, skeleton)
+        .into_iter()
+        .map(|(position, weights)| (position, weights.into_iter().map(|w| (w.core, w.weight)).collect()))
+        .collect()
+}
+
+/// The body's vertices posed on `skeleton` (model space) with their weights by lowercase bone name.
+pub(crate) fn posed_body_weights(body: &NifFile, skeleton: &NifFile) -> Vec<([f64; 3], Vec<BodyWeight>)> {
     let worlds = world_by_name(skeleton);
     let parents = parent_names(skeleton);
-    let core = |bone: &str| match bone.ends_with("_skin").then(|| parents.get(bone)).flatten() {
-        Some(parent) => parent.clone(),
-        None => bone.to_string(),
+    let core = |bone: &str| {
+        let mut core = bone;
+        while let Some(parent) = core.ends_with("_skin").then(|| parents.get(core)).flatten() {
+            core = parent;
+        }
+        core.to_string()
     };
     skinned_shapes(body)
         .iter()
@@ -1029,7 +1078,7 @@ pub(crate) fn posed_body_core_weights(body: &NifFile, skeleton: &NifFile) -> Vec
                 .into_iter()
                 .zip(views)
                 .filter_map(|(position, view)| {
-                    let weights = view.bones.iter().filter_map(|&(bone, weight)| Some((core(shape.bones.get(bone)?), weight))).collect();
+                    let weights = view.bones.iter().filter_map(|&(bone, weight)| { let bone = shape.bones.get(bone)?; Some(BodyWeight { bone: bone.clone(), core: core(bone), weight }) }).collect();
                     Some((position?, weights))
                 })
                 .collect::<Vec<_>>()
@@ -1214,6 +1263,144 @@ fn lift_closed_collar(nif: &mut NifFile, shape: usize, views: &[VertexView], sea
     moved
 }
 
+/// The neck edge of the FO4 body a converted head has to end on.
+pub struct BodyNeck(Seam);
+
+/// Height over the seam up to which a head's neck is drawn onto it.
+const NECK_JOIN: f64 = 5.0;
+
+impl BodyNeck {
+    pub fn read(body: &NifFile, skeleton: &NifFile) -> Option<Self> {
+        neck_seam(body, &world_by_name(skeleton)).map(Self)
+    }
+
+    /// The seam's point and weights in `p`'s direction from the seam's centre, and `p`'s distance over the seam's there.
+    fn towards(&self, p: [f64; 3]) -> ([f64; 3], Vec<(String, f64)>, f64) {
+        let Seam { points, weights, plane } = &self.0;
+        let centre = centre_of(points);
+        let at = angle(p, centre, plane);
+        let n = points.len();
+        let hi = points.iter().position(|q| angle(*q, centre, plane) > at).unwrap_or(0);
+        let lo = (hi + n - 1) % n;
+        let from = angle(points[lo], centre, plane);
+        let span = (angle(points[hi], centre, plane) - from).rem_euclid(std::f64::consts::TAU);
+        let t = if span > 1e-6 { ((at - from).rem_euclid(std::f64::consts::TAU) / span).clamp(0.0, 1.0) } else { 0.0 };
+        let point = add(scale(points[lo], 1.0 - t), scale(points[hi], t));
+        let mut mixed: Vec<(String, f64)> = Vec::new();
+        for (side, share) in [(lo, 1.0 - t), (hi, t)] {
+            for (bone, weight) in &weights[side] {
+                add_weight(&mut mixed, bone, weight * share);
+            }
+        }
+        let radius = |q: [f64; 3]| (q[0] - centre[0]).hypot(q[1] - centre[1]);
+        (point, mixed, radius(p) / radius(point).max(1e-6))
+    }
+}
+
+fn add_weight(weights: &mut Vec<(String, f64)>, bone: &str, weight: f64) {
+    match weights.iter_mut().find(|(name, _)| name == bone) {
+        Some((_, value)) => *value += weight,
+        None => weights.push((bone.to_string(), weight)),
+    }
+}
+
+/// Ends a converted head on the FO4 body's neck edge, on the same bones, as FO4's own heads do. Starfield's necks run on down
+/// the chest and out over the shoulders: all of that folds onto the edge. Returns the vertices moved.
+pub fn join_neck(nif: &mut NifFile, shape: usize, neck: &BodyNeck) -> Result<usize, String> {
+    let skinned = skinned_shapes(nif).into_iter().find(|s| s.shape == shape).ok_or("head has no skin")?;
+    let views = vertex_views(nif, shape);
+    let mut bones = skinned.bones.clone();
+    let mut joined: Vec<Option<([f64; 3], Vec<(usize, f64)>)>> = Vec::with_capacity(views.len());
+    for view in &views {
+        let head: f64 = view.bones.iter().filter(|(b, _)| skinned.bones[*b].starts_with("head")).map(|(_, w)| w).sum();
+        let (point, weights, reach) = neck.towards(view.position);
+        let rise = view.position[2] - point[2];
+        let near = 1.0 - (rise / NECK_JOIN).clamp(0.0, 1.0);
+        // Out over the shoulders the neck is past the edge however high it lies.
+        let past = ((reach - 0.85) / 0.15).clamp(0.0, 1.0) * (near * 3.0).min(1.0);
+        // The chin and jaw stay.
+        let share = near.powi(2).max(past) * (1.0 - head / 0.3).max(0.0);
+        if share <= 0.0 {
+            joined.push(None);
+            continue;
+        }
+        let mut mixed: Vec<(String, f64)> = Vec::new();
+        for (bone, weight) in &view.bones {
+            add_weight(&mut mixed, &skinned.bones[*bone], weight * (1.0 - share));
+        }
+        for (bone, weight) in &weights {
+            add_weight(&mut mixed, bone, weight * share);
+        }
+        mixed.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        mixed.truncate(4);
+        let total: f64 = mixed.iter().map(|(_, w)| w).sum();
+        let slots = mixed
+            .into_iter()
+            .map(|(bone, weight)| {
+                let index = bones.iter().position(|b| *b == bone).unwrap_or_else(|| {
+                    bones.push(bone);
+                    bones.len() - 1
+                });
+                (index, weight / total)
+            })
+            .collect();
+        joined.push(Some((add(view.position, scale(sub(point, view.position), share)), slots)));
+    }
+    add_skin_bones(nif, shape, &bones[skinned.bones.len()..])?;
+    let Some(NifValue::Array(vertices)) = nif.blocks[shape].fields.get_mut("Vertex Data") else { return Err("head has no vertices".into()) };
+    let mut moved = 0;
+    for (vertex, joined) in vertices.iter_mut().zip(joined) {
+        let (NifValue::Struct(fields), Some((position, slots))) = (vertex, joined) else { continue };
+        if let Some(value) = fields.get_mut("Vertex") {
+            set_point(value, position);
+        }
+        for (field, pick) in [("Bone Weights", true), ("Bone Indices", false)] {
+            let Some(NifValue::Array(values)) = fields.get_mut(field) else { return Err(format!("head vertex has no {field}")) };
+            for (i, value) in values.iter_mut().enumerate() {
+                let (bone, weight) = slots.get(i).copied().unwrap_or((0, 0.0));
+                *value = match value {
+                    NifValue::UInt(_) => NifValue::UInt(bone as u64),
+                    NifValue::Int(_) => NifValue::Int(bone as i64),
+                    _ => NifValue::Float(if pick { weight } else { bone as f64 }),
+                };
+            }
+        }
+        moved += 1;
+    }
+    Ok(moved)
+}
+
+/// Binds the shape's skin to more of the NIF's own nodes, by lowercase name.
+fn add_skin_bones(nif: &mut NifFile, shape: usize, bones: &[String]) -> Result<(), String> {
+    let id = |value: Option<&NifValue>| match value {
+        Some(NifValue::Ref(id)) if *id >= 0 => Ok(*id as usize),
+        _ => Err("head skin is incomplete".to_string()),
+    };
+    let instance = id(nif.blocks[shape].get_field("Skin"))?;
+    let data = id(nif.blocks[instance].get_field("Data"))?;
+    let worlds = world_by_name(nif);
+    for bone in bones {
+        let node = nif
+            .blocks
+            .iter()
+            .position(|b| b.type_name == "NiNode" && matches!(b.get_field("Name"), Some(NifValue::String(n)) if n.trim_end_matches('\0').eq_ignore_ascii_case(bone)))
+            .ok_or_else(|| format!("head has no {bone} node"))?;
+        let bind = worlds.get(bone).and_then(mat4_affine_inverse).ok_or_else(|| format!("{bone} has no bind"))?;
+        let mut entry = NifBlock::new(0, "NiNode");
+        set_local(&mut entry, &bind);
+        entry.set_field("Scale", NifValue::Float(1.0));
+        let sphere = [("Center".to_string(), NifValue::Vec3([0.0; 3])), ("Radius".to_string(), NifValue::Float(NECK_SEAM_RADIUS))];
+        entry.set_field("Bounding Sphere", NifValue::Struct(sphere.into_iter().collect()));
+        for (block, list, count, value) in [(instance, "Bones", "Num Bones", NifValue::Ref(node as i32)), (data, "Bone List", "Num Bones", NifValue::Struct(entry.fields))] {
+            let Some(NifValue::Array(values)) = nif.blocks[block].fields.get_mut(list) else { return Err(format!("head skin has no {list}")) };
+            values.push(value);
+            let n = values.len() as u64;
+            nif.blocks[block].set_field(count, NifValue::UInt(n));
+        }
+    }
+    Ok(())
+}
+
 /// Welds the shape's neck opening to the target body's neck seam, as vanilla FO4 bodies meet the head; a collar
 /// with no open neck edge is lifted instead.
 fn snap_neck_ring(nif: &mut NifFile, shape: &SkinnedShape, seam: &Seam) -> usize {
@@ -1224,14 +1411,16 @@ fn snap_neck_ring(nif: &mut NifFile, shape: &SkinnedShape, seam: &Seam) -> usize
 }
 
 /// Welds the shape's sleeve opening to a hand's wrist seam, as FO4's body meets its hands: Skyrim sleeves stop
-/// ~2 short and leave a see-through band. Only an opening about as wide as the wrist and short of it moves.
+/// ~2 short and leave a see-through band. Only an opening about as wide as the wrist and short of it moves, and any end of a
+/// bare forearm: FO3's run on over FO4's hand, where the rim stands off it.
 fn snap_wrist_ring(nif: &mut NifFile, shape: &SkinnedShape, seam: &Seam) -> usize {
     let out_of_arm = cross(seam.plane[0], seam.plane[1]);
     let seam_centre = centre_of(&seam.points);
     let seam_radius = ring_radius(&seam.points, seam_centre, &seam.plane);
+    let bare = is_skin_textured(nif, shape);
     snap_ring(nif, shape, seam, false, WRIST_LOOP_MAX_MEAN, |points| {
         let centre = centre_of(points);
-        dot(sub(seam_centre, centre), out_of_arm) > 0.0 && (ring_radius(points, centre, &seam.plane) - seam_radius).abs() <= WRIST_RADIUS_TOLERANCE
+        bare || dot(sub(seam_centre, centre), out_of_arm) > 0.0 && (ring_radius(points, centre, &seam.plane) - seam_radius).abs() <= WRIST_RADIUS_TOLERANCE
     })
     .unwrap_or(0)
 }
@@ -1252,14 +1441,25 @@ fn snap_ring(nif: &mut NifFile, shape: &SkinnedShape, seam: &Seam, neck: bool, m
     let seam_centre = centre_of(&seam.points);
     let positions: Vec<[f64; 3]> = views.iter().map(|v| v.position).collect();
     let (tris, canon) = welded(&triangles(&nif.blocks[shape.shape]), &positions);
+    // The bare chest in an open coat is a patch with a single edge around it. Only the side at the neck belongs there, not its hem.
+    let patch = neck && is_skin_textured(nif, shape);
     let (ring, _) = open_loops(&tris)
         .into_iter()
-        .filter_map(|ring| {
+        .filter_map(|mut ring| {
+            if patch {
+                let off_seam = |v: usize| nearest(positions[v], &seam.points).map_or(f64::MAX, |(_, d)| d);
+                let mut nearest_in = [f64::MAX; COLLAR_SECTORS];
+                for &v in &ring {
+                    let s = sector(positions[v], seam_centre, &seam.plane);
+                    nearest_in[s] = nearest_in[s].min(off_seam(v));
+                }
+                ring.retain(|&v| off_seam(v) <= nearest_in[sector(positions[v], seam_centre, &seam.plane)] + PATCH_RIM);
+            }
             let points: Vec<[f64; 3]> = ring.iter().map(|&v| views[v].position).collect();
             let mean = points.iter().map(|p| nearest(*p, &seam.points).map_or(f64::MAX, |(_, d)| d)).sum::<f64>() / points.len() as f64;
             // A sparse ring (12 vertices) cannot fill every sector; half rules out side cracks.
             let sectors = points.iter().map(|p| sector(*p, seam_centre, &seam.plane)).collect::<HashSet<_>>().len();
-            (length(sub(centre_of(&points), seam_centre)) < max_mean + 1.0 && sectors >= COLLAR_SECTORS / 2 && fits(&points)).then_some((ring, mean))
+            (length(sub(centre_of(&points), seam_centre)) < max_mean + 1.0 && sectors >= COLLAR_SECTORS / if patch { 4 } else { 2 } && fits(&points)).then_some((ring, mean))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .filter(|(_, mean)| *mean <= max_mean)?;
@@ -1434,6 +1634,12 @@ mod tests {
         ]));
         assert!(length(sub(fits["rarm_forearm1"].apply(hand), [38.1, 7.7, 84.0])) < 1e-6, "the sleeve end lands on the FO4 wrist");
 
+        let mut older_rig = HashMap::from([("larm_forearm1".to_string(), [-30.85, -3.04, 93.83]), ("rarm_forearm1".to_string(), [30.85, -3.04, 93.65])]);
+        fill_legacy_rest_forearm_ends(&mut older_rig);
+        for (side, x) in [("larm_hand", -44.33), ("rarm_hand", 44.33)] {
+            assert!(length(sub(older_rig[side], [x, -0.34, 85.14])) < 0.2, "{side}: {:?}", older_rig[side]);
+        }
+
         let mut oblivion = HashMap::from([("rarm_forearm1".to_string(), [32.48, -3.28, 101.9])]);
         fill_legacy_rest_forearm_ends(&mut oblivion);
         assert!(!oblivion.contains_key("rarm_hand"));
@@ -1490,6 +1696,56 @@ mod tests {
             assert_eq!(snap_neck_ring(&mut nif, &shape, &seam), 9);
             assert!(vertex_views(&nif, shape.shape)[8].position[0] > 0.0, "the left rim vertex moves right towards the smaller seam");
         }
+    }
+
+    #[test]
+    fn head_ends_on_the_body_neck_edge_with_its_bones() {
+        let around = |z: f64, r: f64| (0..16).map(move |k| {
+            let a = (k as f64 + 0.5) / 16.0 * std::f64::consts::TAU;
+            [r * a.cos(), r * a.sin(), z]
+        });
+        let neck = BodyNeck(Seam { points: around(10.0, 5.0).collect(), weights: vec![vec![("neck_low_skin".to_string(), 1.0)]; 16], plane: HORIZONTAL });
+        let mut nif = NifFile::new("fo4");
+        let node = |nif: &mut NifFile, name: &str, z: f32| {
+            nif.add_block("NiNode", Some(indexmap::IndexMap::from([("Name".to_string(), NifValue::String(name.into())), ("Translation".to_string(), NifValue::Vec3([0.0, 0.0, z]))])))
+        };
+        let bones = [node(&mut nif, "Chest", 0.0), node(&mut nif, "HEAD", 0.0)];
+        let low = node(&mut nif, "Neck_Low_skin", 3.0);
+        let bind = || NifValue::Struct(indexmap::IndexMap::from([("Translation".to_string(), NifValue::Vec3([0.0; 3]))]));
+        let data = nif.add_block("BSSkin::BoneData", Some(indexmap::IndexMap::from([("Bone List".to_string(), NifValue::Array(vec![bind(), bind()]))])));
+        let instance = nif.add_block(
+            "BSSkin::Instance",
+            Some(indexmap::IndexMap::from([
+                ("Bones".to_string(), NifValue::Array(bones.iter().map(|b| NifValue::Ref(*b as i32)).collect())),
+                ("Data".to_string(), NifValue::Ref(data as i32)),
+            ])),
+        );
+        let vertex = |p: [f64; 3], bone: u64| {
+            NifValue::Struct(indexmap::IndexMap::from([
+                ("Vertex".to_string(), NifValue::Vec3(p.map(|v| v as f32))),
+                ("Bone Weights".to_string(), NifValue::Array([1.0, 0.0, 0.0, 0.0].map(NifValue::Float).to_vec())),
+                ("Bone Indices".to_string(), NifValue::Array([bone, 0, 0, 0].map(NifValue::UInt).to_vec())),
+            ]))
+        };
+        // Under the edge, out over the shoulder above it, the chin, and the neck well above.
+        let points = [([4.0, 0.0, 7.0], 0), ([8.0, 0.0, 12.0], 0), ([7.0, 0.0, 12.0], 1), ([4.0, 0.0, 16.0], 0)];
+        let shape = nif.add_block(
+            "BSTriShape",
+            Some(indexmap::IndexMap::from([
+                ("Skin".to_string(), NifValue::Ref(instance as i32)),
+                ("Vertex Data".to_string(), NifValue::Array(points.iter().map(|(p, b)| vertex(*p, *b)).collect())),
+            ])),
+        );
+        assert_eq!(join_neck(&mut nif, shape, &neck), Ok(2));
+        let views = vertex_views(&nif, shape);
+        for view in &views[..2] {
+            assert!((view.position[2] - 10.0).abs() < 1e-4 && (view.position[0].hypot(view.position[1]) - 5.0).abs() < 0.2, "{:?}", view.position);
+            assert_eq!(view.bones, vec![(2, 1.0)]);
+        }
+        assert_eq!((views[2].position, views[3].position), (points[2].0, points[3].0));
+        assert_eq!(skinned_shapes(&nif)[0].bones, ["chest", "head", "neck_low_skin"]);
+        let NifValue::Array(refs) = nif.blocks[instance].get_field("Bones").unwrap() else { panic!() };
+        assert!(matches!(refs[2], NifValue::Ref(id) if id as usize == low));
     }
 
     #[test]
@@ -1685,7 +1941,7 @@ mod tests {
         assert!(male_wrists.len() == 2 && gaps.iter().all(|gap| *gap < 1e-3), "{gaps:?}");
         let out = tempfile::tempdir().unwrap();
         // Skyrim hide armor ends its bare forearms ~1.9 short of FO4's wrist, as the bare hand in the bandit gloves begins; sleeves
-        // past the wrist, gauntlets and FNV/FO3 outfits are left as they are.
+        // past the wrist and gauntlets are left as they are.
         let convert = |game: &str, relative: &str, female: bool| {
             let options = crate::convert_file::ConvertFileOptions {
                 translation_maps_dir: Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../conversion/src/embedded/translation_maps")),

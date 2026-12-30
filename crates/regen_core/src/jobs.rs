@@ -3,10 +3,10 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::budget::{MemoryBudget, MIB};
+use crate::budget::{MIB, MemoryBudget, Permit};
 use crate::gpu::GpuThread;
 use crate::sink::{Receipt, Sink};
 
@@ -223,6 +223,17 @@ impl<'r> JobCx<'r> {
     }
 }
 
+/// How long a worker without a job sleeps before it looks for parallel work to help with again.
+const HELP_INTERVAL: std::time::Duration = std::time::Duration::from_millis(2);
+
+enum Next<'b> {
+    /// A job and its reservation, `None` for a cancelled one, and whether it takes a large lane.
+    Job(usize, Option<Permit<'b>>, bool),
+    /// Jobs are left, but none fits the budget now.
+    Full,
+    Done,
+}
+
 type JobResult<J> = Result<<J as AssetJob>::Out, ItemFailure>;
 
 pub struct Jobs<'r> {
@@ -242,10 +253,11 @@ impl Jobs<'_> {
 
     pub fn run_with<J: AssetJob>(&self, jobs: &[J], done: impl Fn() + Sync) -> Vec<Result<J::Out, ItemFailure>> {
         // The injector: an idle worker takes, from the highest priority with work left, the largest
-        // job that fits the budget's free bytes (plan order among equal estimates). Only when nothing
-        // fits does it take the smallest and wait for room, so one big job never holds idle workers
-        // that small jobs could use (head-of-line blocking). With `LARGE_LANES`, only that many
-        // workers pick this way; the others take the smallest job, from the other end of the queue.
+        // job that fits the budget's free bytes (plan order among equal estimates), so one big job never
+        // holds idle workers that small jobs could use (head-of-line blocking). While nothing fits, it
+        // helps the running jobs with their parallel parts: asleep, it would leave each a single thread.
+        // With `LARGE_LANES`, only that many workers pick this way; the others take the smallest job,
+        // from the other end of the queue.
         let estimates: Vec<u64> = jobs.iter().map(|job| job.estimate().clamp(1, self.budget.total())).collect();
         let mut queues: [BTreeMap<u64, VecDeque<usize>>; 2] = Default::default();
         for (index, job) in jobs.iter().enumerate() {
@@ -260,33 +272,53 @@ impl Jobs<'_> {
             let mut state = state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             let (queues, in_lanes) = &mut *state;
             *in_lanes -= usize::from(leaves_lane);
-            let queue = queues.iter_mut().find(|queue| !queue.is_empty())?;
-            let free = self.budget.available();
+            let Some(queue) = queues.iter_mut().find(|queue| !queue.is_empty()) else { return Next::Done };
+            let cancelled = self.cancel.load(Ordering::Relaxed);
+            let free = if cancelled { u64::MAX } else { self.budget.available() };
             let lane = *in_lanes < lanes;
             let fitting = if lane { queue.range(..=free).next_back() } else { queue.range(..=free).next() };
-            let fitting = fitting.map(|(&estimate, _)| estimate);
-            // A waiter must not reserve a large job while smaller queued jobs could fit
-            // after the next release: that strands workers for the rest of the stage.
-            let estimate = fitting.or_else(|| queue.first_key_value().map(|(&estimate, _)| estimate))?;
-            let indices = queue.get_mut(&estimate)?;
-            let index = indices.pop_front()?;
+            // A job larger than the room left runs once the budget is empty.
+            let Some(estimate) = fitting.or_else(|| queue.first_key_value()).map(|(&estimate, _)| estimate) else { return Next::Done };
+            let permit = if cancelled { None } else { self.budget.try_acquire(estimate) };
+            if permit.is_none() && !cancelled {
+                return Next::Full;
+            }
+            let indices = queue.get_mut(&estimate).expect("the estimate came from this queue");
+            let index = indices.pop_front().expect("empty entries are removed");
             if indices.is_empty() {
                 queue.remove(&estimate);
             }
             *in_lanes += usize::from(lane);
-            let permit = fitting.and_then(|estimate| self.budget.try_acquire(estimate));
-            Some((index, permit, lane))
+            Next::Job(index, permit, lane)
         };
         let results: Vec<Mutex<Option<JobResult<J>>>> = jobs.iter().map(|_| Mutex::new(None)).collect();
+        // Until every worker loop has a thread, helping could take up another loop and leave its thread idle.
+        let unstarted = AtomicUsize::new(0);
         let worker = || {
             let mut lane = false;
-            while let Some((index, permit, in_lane)) = next(lane) {
+            let mut waiting: Option<std::time::Instant> = None;
+            loop {
+                let (index, permit, in_lane) = match next(std::mem::take(&mut lane)) {
+                    Next::Job(index, permit, lane) => (index, permit, lane),
+                    Next::Full => {
+                        waiting.get_or_insert_with(std::time::Instant::now);
+                        let helped = unstarted.load(Ordering::Relaxed) == 0 && rayon::yield_now() == Some(rayon::Yield::Executed);
+                        if !helped {
+                            self.budget.wait_for_release(HELP_INTERVAL);
+                        }
+                        continue;
+                    }
+                    Next::Done => break,
+                };
+                if let Some(started) = waiting.take() {
+                    self.budget.note_wait(started.elapsed());
+                }
                 lane = in_lane;
                 let job = &jobs[index];
-                let result = if self.cancel.load(Ordering::Relaxed) {
+                let result = if permit.is_none() {
                     Err(ItemFailure::Cancelled)
                 } else {
-                    let _permit = permit.unwrap_or_else(|| self.budget.acquire(estimates[index]));
+                    let _permit = permit;
                     let mut started = None;
                     let mut context = |key| {
                         started = Some(std::time::Instant::now());
@@ -307,9 +339,13 @@ impl Jobs<'_> {
         };
         mk_core::worker_pool::install(self.workers, || {
             let loops = rayon::current_num_threads().min(jobs.len());
+            unstarted.store(loops, Ordering::Relaxed);
             rayon::scope(|scope| {
                 for _ in 0..loops {
-                    scope.spawn(|_| worker());
+                    scope.spawn(|_| {
+                        unstarted.fetch_sub(1, Ordering::Relaxed);
+                        worker()
+                    });
                 }
             });
         })
@@ -331,7 +367,7 @@ impl Jobs<'_> {
 mod tests {
     use super::*;
     use crate::sink::DataPath;
-    use std::sync::atomic::{AtomicU64, AtomicUsize};
+    use std::sync::atomic::AtomicU64;
 
     struct Archived;
 
@@ -563,6 +599,33 @@ mod tests {
         assert!(runner.run(&jobs).iter().all(Result::is_ok));
         assert_eq!(activity.0.lock().unwrap().1, 8, "all eight workers can run jobs that fit beside the resident cache");
         assert_eq!(budget.in_flight(), 0);
+    }
+
+    #[test]
+    fn a_worker_without_room_for_a_job_helps_the_running_one() {
+        struct Whole;
+        impl AssetJob for Whole {
+            const KIND: JobKind = JobKind::PrevisCluster;
+            type Out = bool;
+            fn key(&self) -> JobKey { JobKey::new(Self::KIND, b"whole", &[]) }
+            fn estimate(&self) -> u64 { 100 }
+            fn run(&self, _: &JobCx<'_>) -> Result<bool, ItemFailure> {
+                let (arrived, changed) = (Mutex::new(0), std::sync::Condvar::new());
+                let half = || {
+                    let mut arrived = arrived.lock().unwrap();
+                    *arrived += 1;
+                    changed.notify_all();
+                    *changed.wait_timeout_while(arrived, std::time::Duration::from_secs(5), |arrived| *arrived < 2).unwrap().0 == 2
+                };
+                Ok(rayon::join(half, half) == (true, true))
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let sink = Sink::loose(dir.path().join("data"));
+        let (budget, cancel) = (MemoryBudget::new(100), AtomicBool::new(false));
+        // Runs asking for the same worker count share a pool, and the other tests' jobs hold its threads.
+        let runner = Jobs { workers: Some(3), budget: &budget, sink: &sink, gpu: None, cancel: &cancel };
+        assert_eq!(runner.run(&[Whole, Whole])[0], Ok(true), "both workers ran the first job's halves");
     }
 
     /// Logs its name when it starts; `big1` then waits until two small jobs have started.

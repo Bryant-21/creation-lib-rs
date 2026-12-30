@@ -9,9 +9,11 @@ use havok_native::collision::multi_body::{
 
 use crate::legacy_stairs::{ChildMaterials, LegacyMaterial, SplitBody};
 use crate::model::{NifBlock, NifFile, NifValue};
+use crate::operations::nif_file_ext::Transform;
 
 const FO4_STATIC_LAYER: u8 = 1;
 const FO4_ANIMSTATIC_LAYER: u8 = 2;
+const SOURCE_TRAP_LAYER: u8 = 14;
 const SOURCE_BOX_MOTION: u64 = 4;
 const SOURCE_FIXED_MOTION: u64 = 7;
 const SOURCE_BOX_STABILIZED_MOTION: u64 = 5;
@@ -501,7 +503,9 @@ fn collision_policy(body: &NifBlock) -> Result<BodyPolicy, String> {
     .ok_or_else(|| "missing Skyrim rigid-body info".to_string())?;
     let motion = numeric(info.get("Motion System")).unwrap_or(u64::MAX);
     let mass = float(info.get("Mass")).unwrap_or(1.0);
-    if source_collision_layer(body) == Some(FO4_ANIMSTATIC_LAYER)
+    // Only Skyrim's trap scripts take their hits from the model's collision; FO3/FNV bodies use this policy too.
+    let skyrim_trap = struct_field(body.get_field("Havok Filter")).is_some_and(|filter| numeric(filter.get("Layer:SK")) == Some(SOURCE_TRAP_LAYER.into()));
+    if (skyrim_trap || source_collision_layer(body) == Some(FO4_ANIMSTATIC_LAYER))
         && matches!(
             motion,
             SOURCE_BOX_MOTION
@@ -511,6 +515,13 @@ fn collision_policy(body: &NifBlock) -> Result<BodyPolicy, String> {
         )
         && mass.abs() <= f32::EPSILON
     {
+        // FO4 reports no contact of a trap body to its script, only who enters a trigger volume.
+        if skyrim_trap {
+            return Ok(BodyPolicy {
+                body_flags: Some(FO4_TRIGGER_BODY_FLAGS),
+                ..BodyPolicy::fixed(crate::fo76_collision::FO4_TRIGGER_LAYER, BodyMotionType::Keyframed)
+            });
+        }
         return Ok(BodyPolicy::fixed(FO4_ANIMSTATIC_LAYER, BodyMotionType::Keyframed));
     }
     let is_dynamic_motion = SOURCE_DYNAMIC_MOTIONS.contains(&motion);
@@ -641,7 +652,7 @@ pub(crate) fn decode_legacy_static_shape(
     body_id: usize,
     unit_scale: f32,
     visible: &VisibleFacets,
-    up: [f32; 3],
+    world: &Transform,
     can_host_child: bool,
 ) -> Result<Vec<SplitBody>, String> {
     let body = nif
@@ -669,7 +680,9 @@ pub(crate) fn decode_legacy_static_shape(
     if children.is_empty() {
         return Err("collision shape decoded to no geometry".to_string());
     }
-    let shape = orient_mesh_shape(scale_shape(shape_from_children(children), unit_scale), visible);
+    let placement = Transform { translation: world.translation.map(|value| value / f64::from(FO4_HAVOK_SCALE)), ..*world };
+    let shape = orient_mesh_shape(scale_shape(shape_from_children(children), unit_scale), visible, &placement);
+    let up = world.rotation[2].map(|value| value as f32);
     Ok(crate::legacy_stairs::split_stairs(shape, &materials, up, can_host_child))
 }
 
@@ -678,7 +691,6 @@ pub(crate) fn decode_legacy_static_shape(
 /// else the model's only body, moves onto the root with its node's placement and the `tes_shield::insert_root_basis`
 /// turn baked in.
 pub(crate) fn seat_body_on_root(nif: &mut NifFile, basis: [f32; 4], offset: [f32; 3]) -> bool {
-    use crate::operations::nif_file_ext::Transform;
     let Some(root) = nif.header.footer_roots.first().and_then(|root| usize::try_from(*root).ok()).filter(|root| *root < nif.blocks.len()) else {
         return false;
     };
@@ -892,6 +904,22 @@ impl VisibleFacets {
         }
         best.map(|(_, index)| self.facets[index as usize])
     }
+
+    /// Whether a facet facing up lies straight below or above `point`, within `below` and `above`.
+    fn floor_at(&self, point: [f32; 3], below: f32, above: f32) -> bool {
+        let floor = |&index: &u32| {
+            let VisibleFacet { corners: [a, b, c], normal } = self.facets[index as usize];
+            if normal[2] <= 0.6 * dot(normal, normal).sqrt() {
+                return false;
+            }
+            let side = |p: [f32; 3], q: [f32; 3]| (q[0] - p[0]) * (point[1] - p[1]) - (q[1] - p[1]) * (point[0] - p[0]);
+            let height = a[2] - (normal[0] * (point[0] - a[0]) + normal[1] * (point[1] - a[1])) / normal[2] - point[2];
+            side(a, b) >= 0.0 && side(b, c) >= 0.0 && side(c, a) >= 0.0 && (-below..=above).contains(&height)
+        };
+        let [x, y, low] = Self::cell_of([point[0], point[1], point[2] - below], self.cell_size);
+        let high = Self::cell_of([point[0], point[1], point[2] + above], self.cell_size)[2];
+        self.large.iter().any(floor) || (low..=high).any(|z| self.cells.get(&[x, y, z]).is_some_and(|cell| cell.iter().any(floor)))
+    }
 }
 
 /// Closest point on triangle `[a, b, c]` to `p` (Ericson, Real-Time Collision Detection 5.1.5).
@@ -930,11 +958,12 @@ fn closest_on_triangle(p: [f32; 3], [a, b, c]: [[f32; 3]; 3]) -> [f32; 3] {
 /// Gives a decoded collision mesh a consistent, outward-facing winding. Gamebryo-era mesh collision collides on
 /// both faces, so FO3/FNV content has no consistent winding, and FO4's hknp rejects back-face contacts (a wrongly
 /// wound triangle is a hole). Each connected component is flood-filled to a self-consistent winding, then its sign
-/// is picked by majority vote against the nearest render-mesh facet.
+/// is picked by a vote of its area against the nearest render-mesh facets. `placement` takes `vertices` to the facets' space.
 fn orient_mesh_triangles(
     vertices: &[[f32; 3]],
     triangles: Vec<[u32; 3]>,
     visible: &VisibleFacets,
+    placement: &Transform,
 ) -> Vec<[u32; 3]> {
     use std::collections::HashMap;
 
@@ -1034,74 +1063,100 @@ fn orient_mesh_triangles(
         }
     };
 
-    let mut result = Vec::with_capacity(kept.len());
-    for component in components {
-        let mut agree = 0i32;
-        let mut disagree = 0i32;
-        let stride = (component.len() / 64).max(1);
-        for index in component.iter().copied().step_by(stride) {
-            let t = oriented(index);
-            let (a, b, c) = (
-                vertices[t[0] as usize],
-                vertices[t[1] as usize],
-                vertices[t[2] as usize],
-            );
+    // How far the triangles' area faces the way the render mesh does there, -1 to 1. Read at four points of each
+    // triangle: a floor of two large triangles must not be turned by the pipe its centroid happens to lie beside.
+    let agreement = |indices: &[usize]| -> Option<f64> {
+        let (mut vote, mut area) = (0.0f64, 0.0f64);
+        for index in indices.iter().copied().step_by((indices.len() / 64).max(1)) {
+            let corners = oriented(index).map(|corner| placement.apply(vertices[corner as usize].map(f64::from)).map(|value| value as f32));
+            let [a, b, c] = corners;
             let normal = cross(subtract(b, a), subtract(c, a));
-            let centroid = [
-                (a[0] + b[0] + c[0]) / 3.0,
-                (a[1] + b[1] + c[1]) / 3.0,
-                (a[2] + b[2] + c[2]) / 3.0,
-            ];
-            let Some(facet) = visible.nearest(centroid) else {
-                continue;
-            };
-            let alignment = normal[0] * facet.normal[0]
-                + normal[1] * facet.normal[1]
-                + normal[2] * facet.normal[2];
-            if alignment > 0.0 {
-                agree += 1;
-            } else if alignment < 0.0 {
-                disagree += 1;
+            for point in sample_points(corners) {
+                let Some(facet) = visible.nearest(point) else {
+                    continue;
+                };
+                let length = dot(facet.normal, facet.normal).sqrt();
+                if length > 0.0 {
+                    vote += f64::from(dot(normal, facet.normal) / length);
+                    area += f64::from(dot(normal, normal).sqrt());
+                }
             }
         }
-        // Without render-mesh evidence, enclose the component's own volume (correct for closed shells).
-        let flip_component = if agree == 0 && disagree == 0 {
-            component
-                .iter()
-                .map(|index| {
-                    let t = oriented(*index);
-                    let (a, b, c) = (
-                        vertices[t[0] as usize],
-                        vertices[t[1] as usize],
-                        vertices[t[2] as usize],
-                    );
-                    (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
-                        + a[2] * (b[0] * c[1] - b[1] * c[0])) as f64
-                })
-                .sum::<f64>()
-                < 0.0
-        } else {
-            disagree > agree
+        (area > 0.0).then(|| vote / area)
+    };
+    let mut result = Vec::with_capacity(kept.len());
+    for component in components {
+        let flip_component = match agreement(&component) {
+            Some(share) => share < 0.0,
+            // Without render-mesh evidence, enclose the component's own volume (correct for closed shells).
+            None => {
+                component
+                    .iter()
+                    .map(|index| {
+                        let t = oriented(*index);
+                        let (a, b, c) = (
+                            vertices[t[0] as usize],
+                            vertices[t[1] as usize],
+                            vertices[t[2] as usize],
+                        );
+                        (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                            + a[2] * (b[0] * c[1] - b[1] * c[0])) as f64
+                    })
+                    .sum::<f64>()
+                    < 0.0
+            }
         };
         for index in component {
             let t = oriented(index);
-            result.push(if flip_component {
-                [t[0], t[2], t[1]]
-            } else {
-                t
-            });
+            result.push(if flip_component { [t[0], t[2], t[1]] } else { t });
         }
     }
+    turn_floors_up(&mut result, vertices, visible, placement);
     result
+}
+
+/// Turns up the floors that [`orient_mesh_triangles`]' vote left face-down, which the player falls through: a shell of one
+/// layer (a shack) has no winding that suits both its floor and its roof, and a plank's top and underside are equally near.
+/// A floor is a triangle under or just above a visible floor, with no other triangle there that faces up.
+fn turn_floors_up(triangles: &mut [[u32; 3]], vertices: &[[f32; 3]], visible: &VisibleFacets, placement: &Transform) {
+    // How far a floor's collision may lie from its render mesh, and the step the player takes to another floor.
+    const NEAR: f32 = 35.0 / FO4_HAVOK_SCALE;
+    const STEP_DOWN: f32 = 8.0 / FO4_HAVOK_SCALE;
+    const STEP_UP: f32 = 48.0 / FO4_HAVOK_SCALE;
+
+    let facets: Vec<VisibleFacet> = triangles
+        .iter()
+        .map(|triangle| {
+            let corners = triangle.map(|corner| placement.apply(vertices[corner as usize].map(f64::from)).map(|value| value as f32));
+            VisibleFacet { corners, normal: cross(subtract(corners[1], corners[0]), subtract(corners[2], corners[0])) }
+        })
+        .collect();
+    let held = VisibleFacets::new(facets.clone());
+    for (triangle, VisibleFacet { corners, normal }) in triangles.iter_mut().zip(facets) {
+        if normal[2] >= -0.6 * dot(normal, normal).sqrt() {
+            continue;
+        }
+        let open = sample_points(corners).filter(|&point| visible.floor_at(point, NEAR, NEAR) && !held.floor_at(point, STEP_DOWN, STEP_UP));
+        if open.count() > 2 {
+            triangle.swap(1, 2);
+        }
+    }
+}
+
+/// Four points spread over a triangle.
+fn sample_points([a, b, c]: [[f32; 3]; 3]) -> impl Iterator<Item = [f32; 3]> {
+    let centroid = scale(add(add(a, b), c), 1.0 / 3.0);
+    [centroid, scale(add(centroid, a), 0.5), scale(add(centroid, b), 0.5), scale(add(centroid, c), 0.5)].into_iter()
 }
 
 /// Applies [`orient_mesh_triangles`] to every mesh in a shape and drops triangles the FO4 compressed-mesh builder
 /// would reject: one degenerate sliver fails the build and silently drops an asset's whole collision.
-pub(crate) fn orient_mesh_shape(shape: MultiBodyShape, visible: &VisibleFacets) -> MultiBodyShape {
+pub(crate) fn orient_mesh_shape(shape: MultiBodyShape, visible: &VisibleFacets, placement: &Transform) -> MultiBodyShape {
     fn clean(
         vertices: &[[f32; 3]],
         triangles: Vec<[u32; 3]>,
         visible: &VisibleFacets,
+        placement: &Transform,
     ) -> Vec<[u32; 3]> {
         let usable = triangles
             .into_iter()
@@ -1111,14 +1166,14 @@ pub(crate) fn orient_mesh_shape(shape: MultiBodyShape, visible: &VisibleFacets) 
                 )
             })
             .collect();
-        orient_mesh_triangles(vertices, usable, visible)
+        orient_mesh_triangles(vertices, usable, visible, placement)
     }
     match shape {
         MultiBodyShape::CompressedMesh {
             vertices,
             triangles,
         } => {
-            let triangles = clean(&vertices, triangles, visible);
+            let triangles = clean(&vertices, triangles, visible, placement);
             MultiBodyShape::CompressedMesh {
                 vertices,
                 triangles,
@@ -1134,7 +1189,7 @@ pub(crate) fn orient_mesh_shape(shape: MultiBodyShape, visible: &VisibleFacets) 
                             vertices,
                             triangles,
                         } => {
-                            let triangles = clean(&vertices, triangles, visible);
+                            let triangles = clean(&vertices, triangles, visible, placement);
                             CompoundChildKind::CompressedMesh {
                                 vertices,
                                 triangles,
@@ -2918,7 +2973,12 @@ mod tests {
     }
 
     #[test]
-    fn animstatic_transformed_rigid_body_t_bridge_builds_keyframed_fo4_collision() {
+    fn animated_doors_and_trap_blades_build_keyframed_fo4_collision() {
+        assert_animated_body_is_keyframed(FO4_ANIMSTATIC_LAYER, FO4_ANIMSTATIC_LAYER);
+        assert_animated_body_is_keyframed(SOURCE_TRAP_LAYER, crate::fo76_collision::FO4_TRIGGER_LAYER);
+    }
+
+    fn assert_animated_body_is_keyframed(layer: u8, expected: u8) {
         let mut nif = NifFile::new("skyrimse");
         let shape_id = nif.add_block(
             "bhkBoxShape",
@@ -2951,7 +3011,7 @@ mod tests {
                     "Havok Filter".to_string(),
                     NifValue::Struct(IndexMap::from([(
                         "Layer:SK".to_string(),
-                        NifValue::UInt(FO4_ANIMSTATIC_LAYER.into()),
+                        NifValue::UInt(layer.into()),
                     )])),
                 ),
                 ("Rigid Body Info:2010".to_string(), NifValue::Struct(info)),
@@ -2984,7 +3044,7 @@ mod tests {
             &havok_native::api::havok_collision_summary(&physics_blob(&nif)).expect("summary"),
         )
         .expect("summary JSON");
-        assert_eq!(summary["bodies"][0]["layer"], FO4_ANIMSTATIC_LAYER);
+        assert_eq!(summary["bodies"][0]["layer"], expected);
         assert_eq!(summary["bodies"][0]["motion_id"], 0);
     }
 
@@ -3421,12 +3481,40 @@ mod tests {
             underside(21.3, -42.7),
             underside(-21.3, 42.7),
         ]);
-        let vertices = [point(64.0, 128.0, -6.0), point(64.0, -128.0, -6.0), point(-64.0, -128.0, -6.0), point(-64.0, 128.0, -6.0)];
-        let oriented = orient_mesh_triangles(&vertices, vec![[0, 1, 2], [0, 2, 3]], &visible);
+        // The second floor hangs on a node 2400 units up, with its own vertices that much lower.
+        for lift in [0.0, 2400.0] {
+            let z = -6.0 - lift;
+            let vertices = [point(64.0, 128.0, z), point(64.0, -128.0, z), point(-64.0, -128.0, z), point(-64.0, 128.0, z)];
+            let placement = Transform { translation: [0.0, 0.0, f64::from(lift) / 70.0], ..Transform::IDENTITY };
+            let oriented = orient_mesh_triangles(&vertices, vec![[0, 1, 2], [0, 2, 3]], &visible, &placement);
 
-        assert_eq!(oriented.len(), 2);
-        for [a, b, c] in oriented.iter().map(|triangle| triangle.map(|index| vertices[index as usize])) {
-            assert!(cross(subtract(b, a), subtract(c, a))[2] > 0.0, "the floor must face up, toward the player standing on it");
+            assert_eq!(oriented.len(), 2);
+            for [a, b, c] in oriented.iter().map(|triangle| triangle.map(|index| vertices[index as usize])) {
+                assert!(cross(subtract(b, a), subtract(c, a))[2] > 0.0, "the floor must face up, toward the player standing on it");
+            }
+        }
+    }
+
+    #[test]
+    fn one_layer_shack_keeps_both_its_floor_and_its_roof() {
+        // A closed box of one layer. The render mesh shows the floor from above, the roof from above, the walls from outside.
+        let corner = |index: usize| [if index & 1 > 0 { 3.0f32 } else { -3.0 }, if index & 2 > 0 { 3.0 } else { -3.0 }, if index & 4 > 0 { 4.0 } else { 0.0 }];
+        let vertices: Vec<[f32; 3]> = (0..8).map(corner).collect();
+        let floor = [[0u32, 1, 3], [0, 3, 2]];
+        let roof = [[4u32, 5, 7], [4, 7, 6]];
+        let walls = [[0u32, 1, 5], [0, 5, 4], [1, 3, 7], [1, 7, 5], [3, 2, 6], [3, 6, 7], [2, 0, 4], [2, 4, 6]];
+        let normal = |t: [u32; 3]| {
+            let [a, b, c] = t.map(|index| vertices[index as usize]);
+            cross(subtract(b, a), subtract(c, a))
+        };
+        let facets = floor.iter().chain(&roof).chain(&walls).map(|&t| VisibleFacet { corners: t.map(|index| vertices[index as usize]), normal: normal(t) });
+        let visible = VisibleFacets::new(facets.collect());
+        for turned in [false, true] {
+            let triangles = floor.iter().chain(&roof).chain(&walls).map(|&[a, b, c]| if turned { [a, c, b] } else { [a, b, c] }).collect();
+            let oriented = orient_mesh_triangles(&vertices, triangles, &visible, &Transform::IDENTITY);
+            assert_eq!(oriented.len(), 12);
+            let up = |z: f32| oriented.iter().filter(|t| t.iter().all(|&index| vertices[index as usize][2] == z) && normal(**t)[2] > 0.0).count();
+            assert_eq!((up(0.0), up(4.0)), (2, 2), "floor and roof must both face up");
         }
     }
 }

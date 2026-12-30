@@ -6,9 +6,11 @@
 //! Parsed ASTs are cached process-wide: callee sources don't change during a run, and large API scripts
 //! (Actor/Form/ObjectReference) would otherwise be re-parsed for every compile.
 
-use crate::ast::{EventDef, FunctionDef, PropertyDef, ScriptNode};
+use crate::ast::{EventDef, FunctionDef, Parameter, PropertyDef, ScriptNode};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub struct SourceResolver {
@@ -17,6 +19,8 @@ pub struct SourceResolver {
     /// the on-disk copy), so `parsed` must answer from it rather than the import path, or the script's own hierarchy
     /// is empty and every self/inherited call resolves to no return type.
     self_ast: Option<Arc<ScriptNode>>,
+    /// `struct_types` results by lowercased script name.
+    struct_types: RefCell<HashMap<String, Rc<HashMap<String, String>>>>,
 }
 
 impl SourceResolver {
@@ -29,6 +33,7 @@ impl SourceResolver {
         Self {
             dirs: import_roots(import_dirs, cwd.as_deref()),
             self_ast: None,
+            struct_types: RefCell::default(),
         }
     }
 
@@ -41,6 +46,7 @@ impl SourceResolver {
         Self {
             dirs: import_roots(import_dirs, cwd.as_deref()),
             self_ast: Some(Arc::new(ast.clone())),
+            struct_types: RefCell::default(),
         }
     }
 
@@ -153,9 +159,7 @@ impl SourceResolver {
             .unwrap_or_default()
     }
 
-    /// Type of a property declared on `script` or one of its ancestors. A bare
-    /// struct name only resolves inside its declaring script, so it is returned
-    /// qualified as `owner#Struct`.
+    /// Type of a property declared on `script` or one of its ancestors, readable from any script (see `qualify_type`).
     pub fn get_hierarchy_property_type(&self, script: &str, property: &str) -> Option<String> {
         self.get_hierarchy(script).into_iter().find_map(|ancestor| {
             let ast = self.parsed(&ancestor)?;
@@ -163,13 +167,17 @@ impl SourceResolver {
                 .properties
                 .iter()
                 .find(|p| p.name.eq_ignore_ascii_case(property))?;
-            Some(qualify_owned_struct(&ast, &declared.ty))
+            Some(self.qualify_type(&ast, &declared.ty))
         })
     }
 
     /// Type of `member` on a struct another script declares, spelled
-    /// `owner#Struct` or `Owner:Struct`.
+    /// `owner#Struct`, `Owner:Struct`, or bare as the script being compiled may write it.
     pub fn get_struct_member_type(&self, struct_type: &str, member: &str) -> Option<String> {
+        let struct_type = &match &self.self_ast {
+            Some(ast) => self.qualify_type(ast, struct_type),
+            None => struct_type.to_string(),
+        };
         let (owner, struct_name) = struct_type
             .split_once('#')
             .or_else(|| struct_type.rsplit_once(':'))?;
@@ -193,6 +201,54 @@ impl SourceResolver {
             .unwrap_or(false)
     }
 
+    /// The bare struct names `script` can use, lowercased, with their `owner#Struct` spelling: its own, its ancestors'
+    /// and those declared by the scripts it imports itself. A script of the same name hides an inherited or imported one.
+    pub(crate) fn struct_types(&self, script: &ScriptNode) -> Rc<HashMap<String, String>> {
+        let key = script.name.to_ascii_lowercase();
+        if let Some(known) = self.struct_types.borrow().get(&key) {
+            return known.clone();
+        }
+        let mut types = HashMap::new();
+        for s in &script.structs {
+            types.insert(s.name.to_ascii_lowercase(), format!("{}#{}", script.name, s.name));
+        }
+        let ancestors = script.parent.as_deref().map(|p| self.get_hierarchy(p)).unwrap_or_default();
+        for owner in ancestors.iter().chain(script.imports.iter().map(|i| &i.script_name)) {
+            let Some(ast) = self.parsed(owner) else { continue };
+            for s in &ast.structs {
+                let name = s.name.to_ascii_lowercase();
+                if !types.contains_key(&name) && !self.script_exists(&s.name) {
+                    types.insert(name, format!("{}#{}", ast.name, s.name));
+                }
+            }
+        }
+        let types = Rc::new(types);
+        self.struct_types.borrow_mut().insert(key, types.clone());
+        types
+    }
+
+    /// `ty` as written in `script`, with a bare struct name spelled `owner#Struct`: which struct a bare name means
+    /// depends on the script it stands in.
+    pub(crate) fn qualify_type(&self, script: &ScriptNode, ty: &str) -> String {
+        let (base, array_suffix) = match ty.trim().strip_suffix("[]") {
+            Some(element) => (element.trim(), "[]"),
+            None => (ty.trim(), ""),
+        };
+        match self.struct_types(script).get(&base.to_ascii_lowercase()) {
+            Some(qualified) => format!("{qualified}{array_suffix}"),
+            None => ty.to_string(),
+        }
+    }
+
+    /// Return type and parameters of a function `script` declares, readable from any script.
+    pub(crate) fn signature(&self, script: &ScriptNode, f: &FunctionDef) -> (String, Vec<Parameter>) {
+        let mut params = f.params.clone();
+        for p in &mut params {
+            p.ty = self.qualify_type(script, &p.ty);
+        }
+        (self.qualify_type(script, &f.return_type), params)
+    }
+
     /// Resolve a bare call against `Import`ed scripts: the first imported script
     /// declaring a GLOBAL function `func`. Returns its canonical script name and
     /// the matching `FunctionDef` (for return type + params/defaults).
@@ -208,23 +264,13 @@ impl SourceResolver {
                     .iter()
                     .find(|f| f.is_global && f.name.eq_ignore_ascii_case(func))
                 {
-                    return Some((ast.name.clone(), f.clone()));
+                    let mut f = f.clone();
+                    (f.return_type, f.params) = self.signature(&ast, &f);
+                    return Some((ast.name.clone(), f));
                 }
             }
         }
         None
-    }
-}
-
-pub(crate) fn qualify_owned_struct(owner: &ScriptNode, ty: &str) -> String {
-    let (base, array_suffix) = match ty.trim().strip_suffix("[]") {
-        Some(element) => (element.trim(), "[]"),
-        None => (ty.trim(), ""),
-    };
-    if owner.structs.iter().any(|s| s.name.eq_ignore_ascii_case(base)) {
-        format!("{}#{}{}", owner.name, base, array_suffix)
-    } else {
-        ty.to_string()
     }
 }
 
@@ -263,6 +309,7 @@ mod tests {
         SourceResolver {
             dirs: import_roots(import_dirs, Some(cwd)),
             self_ast: None,
+            struct_types: RefCell::default(),
         }
     }
 

@@ -5,9 +5,16 @@
 //! `SCENE_DIR=<dir>` also keeps every scene file there.
 //! `EXTRA_ARCHIVES` (a path list) adds BA2s outside the game data, e.g. a mod's own.
 //! `GPU=1` voxelizes occluders on the GPU; `CELLS=<hex,...>` plans only those CELLs' clusters.
+//! `BUDGET_GIB=<n>` replaces the machine's memory budget (12 is a 16 GB PC's).
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 
-use previs_native::stage::{PlanRequest, plan};
+use previs_native::jobs::StageJobs;
+use previs_native::stage::{PlanRequest, plan_with};
+use regen_core::{MemoryBudget, Sink};
+
+#[path = "support/memory.rs"]
+mod memory;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -48,6 +55,7 @@ fn main() {
         interiors,
         accept_reference_layer: false,
         small_model_cull: false,
+        outdoor_gates: false,
         solve_into: Some(solve_into.clone()),
         keep_scenes: scene_dir.is_some(),
         interior_cdx_only: false,
@@ -62,9 +70,17 @@ fn main() {
             list.split(',').map(|c| masters << 24 | u32::from_str_radix(c.trim(), 16).unwrap()).collect()
         }),
     };
+    let budget = std::env::var("BUDGET_GIB").map_or_else(|_| MemoryBudget::default(), |gib| MemoryBudget::new(gib.parse::<u64>().unwrap() << 30));
+    let _plugin = budget.hold_resident(std::fs::metadata(&plugin).unwrap().len());
+    let sink = Sink::loose(solve_into.clone());
+    let cancel = AtomicBool::new(false);
+    let jobs = StageJobs { sink: &sink, budget: &budget, cancel: &cancel };
+    let mut memory = memory::MemoryMonitor::start();
     let started = std::time::Instant::now();
-    let report = previs_native::worker_pool(workers).install(|| plan(&request)).unwrap();
+    let progress = |done: usize, total: usize| eprintln!("{:.1}s {done}/{total}", started.elapsed().as_secs_f64());
+    let (report, _) = previs_native::worker_pool(workers).install(|| plan_with(&request, &jobs, &progress)).unwrap();
     let elapsed = started.elapsed();
+    let peaks = memory.finish();
     std::fs::write(solve_into.join("previs_plan.json"), serde_json::to_string_pretty(&report).unwrap()).unwrap();
     std::fs::write(solve_into.join("previs_timing.json"), serde_json::to_string_pretty(&report.timing).unwrap()).unwrap();
     println!(
@@ -73,6 +89,11 @@ fn main() {
         report.stamps.len(),
         report.skipped.len()
     );
+    let gib = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
+    if let Some(peaks) = peaks {
+        println!("peak working set {:.2} GiB, private {:.2} GiB", gib(peaks.sampled_peak_working_set_bytes as u64), gib(peaks.sampled_peak_private_bytes as u64));
+    }
+    println!("budget {:.1} GiB, peak reserved for clusters {:.2} GiB", gib(budget.total()), gib(budget.stats().peak_in_flight));
     let (service, poll) = previs_native::gpu::service_seconds();
     if request.gpu_occupancy {
         println!("GPU {:?}: service thread busy {service:.1}s, waiting on the device {poll:.1}s", previs_native::gpu::adapter());

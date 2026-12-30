@@ -222,10 +222,10 @@ impl Sink {
         self.settle(at, result)
     }
 
-    fn write_loose(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+    fn write_loose(&self, path: &Path, bytes: &[u8], large_folder: bool) -> io::Result<()> {
         creating_parent(path, || {
             let started = Instant::now();
-            let mut file = File::create(path)?;
+            let mut file = if large_folder { crate::wine::create_in_large_folder(path)? } else { File::create(path)? };
             let opened = Instant::now();
             io::Write::write_all(&mut file, bytes)?;
             let written = Instant::now();
@@ -248,7 +248,9 @@ impl Sink {
     fn write_bytes(&self, at: &DataPath, bytes: &[u8], replace: bool) -> Result<(), SinkError> {
         let placement = self.placement(at);
         if placement != Placement::Archive {
-            self.write_loose(&self.loose_path(at), bytes).map_err(Self::io(at))?;
+            // Named from record ids, always the same way; nothing else puts this many files in one folder.
+            let large_folder = at.key().starts_with("meshes/precombined/");
+            self.write_loose(&self.loose_path(at), bytes, large_folder).map_err(Self::io(at))?;
         }
         if let (Some(archive), Placement::Archive | Placement::Both) = (&self.archive, placement) {
             let added = if replace { archive.replace_bytes(at, bytes) } else { archive.add_bytes(at, bytes) };

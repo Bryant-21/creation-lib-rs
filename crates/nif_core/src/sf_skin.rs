@@ -53,6 +53,81 @@ fn face_bones(path: &Path) -> Result<HashMap<String, BindMatrix>, String> {
         .collect())
 }
 
+/// Height on the skeleton-fitted Starfield body, the same place's height on FO4's, the Starfield body's [inner leg, outer x,
+/// back y, front y] there and how far FO4's surface lies from each. FO4 units.
+type ProfileRow = (f32, f32, [f32; 4], [f32; 4]);
+
+/// The two games' hip and spine joints sit at different places in the body: fitted by joints alone, Starfield's seat and
+/// crotch end 5 to 10 units under FO4's, on a narrower torso. Measured between `naked_m`/`naked_f` and `malebody`/`femalebody`.
+const MALE_PROFILE: &[ProfileRow] = &[
+    (0.0, 0.0, [0.0; 4], [0.0; 4]),
+    (30.0, 30.0, [7.6, 15.3, -8.2, 0.8], [0.0, 0.0, 0.0, 0.0]),
+    (36.0, 36.0, [6.4, 14.2, -6.1, 3.6], [0.0, 0.5, -0.3, 0.0]),
+    (42.0, 43.4, [4.3, 13.6, -4.8, 5.0], [0.0, 1.3, -0.8, 0.0]),
+    (48.0, 50.8, [2.8, 13.1, -5.2, 6.4], [-0.3, 2.0, -1.3, -0.4]),
+    (52.0, 55.8, [1.4, 13.1, -5.3, 6.9], [-0.1, 2.0, -0.8, -0.7]),
+    (55.0, 59.5, [0.0, 12.9, -8.5, 7.8], [0.0, 1.6, 0.4, -0.9]),
+    (57.0, 63.9, [0.0, 12.8, -9.0, 8.4], [0.0, 1.2, 0.2, -0.5]),
+    (60.0, 69.8, [0.0, 12.6, -9.1, 8.4], [0.0, 0.8, -1.0, -0.1]),
+    (63.0, 71.9, [0.0, 12.3, -8.3, 8.5], [0.0, 0.9, -2.0, 0.1]),
+    (67.0, 74.6, [0.0, 11.1, -6.7, 8.7], [0.0, 1.3, -2.7, 0.3]),
+    (72.0, 78.1, [0.0, 10.5, -5.9, 9.2], [0.0, 1.2, -2.2, 0.1]),
+    (77.0, 81.5, [0.0, 10.3, -5.1, 9.5], [0.0, 0.9, -1.3, 0.0]),
+    (82.0, 86.0, [0.0, 10.0, -5.0, 9.6], [0.0, 1.0, -1.1, 0.1]),
+    (88.0, 91.3, [0.0, 10.0, -6.4, 9.5], [0.0, 1.7, -1.7, 0.2]),
+    (94.0, 96.7, [0.0, 10.2, -7.9, 9.6], [0.0, 1.8, -2.1, 0.0]),
+    (100.0, 102.0, [0.0, 7.7, -9.4, 8.6], [0.0, 0.8, -1.8, -0.2]),
+    (104.0, 105.2, [0.0, 5.4, -9.5, 7.8], [0.0, 0.0, -1.6, -0.3]),
+    (110.0, 110.0, [0.0, 10.0, -9.0, 5.0], [0.0; 4]),
+];
+const FEMALE_PROFILE: &[ProfileRow] = &[
+    (0.0, 0.0, [0.0; 4], [0.0; 4]),
+    (30.0, 30.0, [7.4, 15.5, -7.6, 1.4], [0.0, 0.0, 0.0, 0.0]),
+    (36.0, 36.0, [6.1, 14.3, -5.5, 3.5], [0.0, 0.0, -2.3, 0.0]),
+    (42.0, 43.6, [4.4, 13.5, -4.3, 5.4], [0.0, 0.8, -1.9, 0.0]),
+    (48.0, 51.2, [3.3, 13.0, -5.0, 6.4], [0.1, 1.9, -1.7, -1.0]),
+    (52.0, 56.2, [1.8, 12.9, -5.8, 7.2], [0.6, 2.3, -1.1, -1.2]),
+    (55.0, 60.0, [0.0, 12.9, -8.4, 7.5], [0.0, 2.3, -0.1, -1.5]),
+    (57.0, 63.2, [0.0, 12.9, -9.2, 7.6], [0.0, 2.1, -0.5, -1.7]),
+    (60.0, 68.0, [0.0, 12.9, -9.6, 7.6], [0.0, 1.9, -1.5, -1.6]),
+    (63.0, 70.5, [0.0, 12.7, -9.4, 7.4], [0.0, 1.6, -2.4, -1.1]),
+    (67.0, 74.0, [0.0, 12.0, -7.4, 7.8], [0.0, 1.3, -3.2, -0.5]),
+    (72.0, 78.2, [0.0, 10.7, -5.7, 8.0], [0.0, 1.1, -3.0, -0.3]),
+    (77.0, 82.5, [0.0, 9.7, -4.4, 8.2], [0.0, 1.0, -2.4, -0.6]),
+    (82.0, 86.6, [0.0, 8.8, -3.6, 8.7], [0.0, 1.0, -2.2, -0.8]),
+    (88.0, 91.4, [0.0, 9.0, -4.6, 9.5], [0.0, 1.4, -2.3, -0.5]),
+    (94.0, 96.2, [0.0, 9.5, -6.4, 9.8], [0.0, 1.8, -2.1, -0.2]),
+    (100.0, 101.3, [0.0, 10.0, -8.0, 9.7], [0.0, 0.8, -1.8, -0.6]),
+    (104.0, 104.8, [0.0, 6.1, -8.3, 7.9], [0.0, 0.0, -1.6, -1.4]),
+    (110.0, 110.0, [0.0, 10.0, -9.0, 5.0], [0.0; 4]),
+];
+
+/// Moves a point of the fitted Starfield body to the same place on FO4's. Further out the surface's own offset holds.
+fn onto_fo4_body(profile: &[ProfileRow], p: [f32; 3]) -> [f32; 3] {
+    let Some(i) = profile.windows(2).position(|w| p[2] >= w[0].0 && p[2] < w[1].0) else { return p };
+    let (lo, hi) = (&profile[i], &profile[i + 1]);
+    let t = (p[2] - lo.0) / (hi.0 - lo.0);
+    let mix = |a: f32, b: f32| a + (b - a) * t;
+    let [inner, outer, back, front] = [0, 1, 2, 3].map(|k| (mix(lo.2[k], hi.2[k]), mix(lo.3[k], hi.3[k])));
+    let offset = |v: f32, a: (f32, f32), b: (f32, f32)| {
+        let t = if b.0 > a.0 { ((v - a.0) / (b.0 - a.0)).clamp(0.0, 1.0) } else { 1.0 };
+        a.1 + (b.1 - a.1) * t
+    };
+    let x = p[0].abs();
+    let dx = if x < inner.0 { offset(x, (0.0, 0.0), inner) } else { offset(x, inner, outer) };
+    [p[0] + dx.copysign(p[0]), p[1] + offset(p[1], back, front), mix(lo.1, hi.1)]
+}
+
+type BuildDonor = ([f32; 3], Vec<(String, String, f32)>);
+
+/// FO4 units off the body up to which apparel follows its build fully, and from which it no longer does.
+const BUILD_NEAR: f32 = 3.0;
+const BUILD_FAR: f32 = 8.0;
+
+fn build_cell(position: [f32; 3]) -> [i32; 3] {
+    position.map(|v| (v / BUILD_FAR).floor() as i32)
+}
+
 pub(crate) struct SkinContext {
     map: SkeletonMap,
     bones: HashMap<String, (String, usize, BindMatrix)>,
@@ -62,6 +137,8 @@ pub(crate) struct SkinContext {
     /// FO4 body under 3rd-person apparel: model-space vertices with their core bone weights (lowercase),
     /// which unsimulated cloth takes where the body is its nearest skinned surface.
     body_donors: Vec<([f32; 3], Vec<(String, f32)>)>,
+    /// The same body for [`SkinContext::follow_build`], by [`build_cell`]: position, (bone, core bone, weight).
+    body_build: HashMap<[i32; 3], Vec<BuildDonor>>,
     companion_binds: HashMap<String, Vec<BindMatrix>>,
     human_rigs: Vec<HumanRig>,
     sf_parent: HashMap<String, String>,
@@ -263,14 +340,18 @@ impl SkinContext {
             }
         }
         // FaceGen heads keep their own donors: hair would otherwise follow the neck.
-        let rig_sex = context.human_rigs.first().filter(|_| !first_person && no_cloth_runtime.is_none() && !context.rigid_cloth.is_empty());
+        let rig_sex = context.human_rigs.first().filter(|_| !first_person && no_cloth_runtime.is_none());
         if let Some((rig, dir)) = rig_sex.zip(skeleton_dir) {
             let body = dir.join(if rig.name.contains("female") { "femalebody.nif" } else { "malebody.nif" });
             if let Ok(body) = NifFile::load(body) {
-                context.body_donors = crate::skin_retarget::posed_body_core_weights(&body, &skeleton)
-                    .into_iter()
-                    .map(|(p, weights)| (p.map(|v| v as f32), weights.into_iter().map(|(bone, w)| (bone, w as f32)).collect()))
-                    .collect();
+                for (position, weights) in crate::skin_retarget::posed_body_weights(&body, &skeleton) {
+                    let position = position.map(|v| v as f32);
+                    if !context.rigid_cloth.is_empty() {
+                        context.body_donors.push((position, weights.iter().map(|w| (w.core.clone(), w.weight as f32)).collect()));
+                    }
+                    let weights = weights.into_iter().map(|w| (w.bone, w.core, w.weight as f32)).collect();
+                    context.body_build.entry(build_cell(position)).or_default().push((position, weights));
+                }
             }
         }
         Ok(context)
@@ -322,6 +403,7 @@ impl SkinContext {
             cloth_bone_names: HashMap::new(),
             rigid_cloth: HashMap::new(),
             body_donors: Vec::new(),
+            body_build: HashMap::new(),
             companion_binds: HashMap::new(),
             human_rigs: Vec::new(),
             sf_parent: HashMap::new(),
@@ -459,6 +541,7 @@ impl SkinContext {
             cloth_bone_names: HashMap::new(),
             rigid_cloth: HashMap::new(),
             body_donors: Vec::new(),
+            body_build: HashMap::new(),
             companion_binds: HashMap::new(),
             human_rigs: Vec::new(),
             sf_parent: HashMap::new(),
@@ -752,8 +835,44 @@ impl SkinContext {
             }
             posed.push((position, normal, original));
         }
+        // Head parts and packs keep their shape: what mostly hangs on those bones. A jacket has a few points on the pack's, a
+        // collar on the head's.
+        let mostly_on = |test: &dyn Fn(&str) -> bool| {
+            let on: Vec<bool> = names.iter().map(|name| test(name)).collect();
+            let slots = || weights.iter().flat_map(|influence| influence.slots.iter());
+            slots().filter(|(bone, _)| on[*bone]).map(|(_, weight)| *weight).sum::<f32>() * 2.0 > slots().map(|(_, weight)| *weight).sum::<f32>()
+        };
+        let pack = mostly_on(&|name| name.eq_ignore_ascii_case("C_BackPack"));
+        let apparel = !pack && !mostly_on(&|name| face_bone(name) || name.eq_ignore_ascii_case("C_Head"));
+        let profile = rig
+            .filter(|(rig, ..)| !rig.name.starts_with("_1stperson"))
+            .map(|(rig, ..)| if rig.name.contains("female") { FEMALE_PROFILE } else { MALE_PROFILE });
+        // A pack goes along with the back it hangs on.
+        if let Some(profile) = profile.filter(|_| pack) {
+            const BACK: [f32; 3] = [0.0, -9.5, 98.0];
+            let moved = onto_fo4_body(profile, BACK);
+            posed.iter_mut().for_each(|(position, ..)| (0..3).for_each(|axis| position[axis] += moved[axis] - BACK[axis]));
+        }
+        if let Some(profile) = profile.filter(|_| apparel) {
+            let arm: Vec<bool> = source_to_target
+                .iter()
+                .map(|target| target.is_some_and(|target| {
+                    let bone = self.bone_name(target_refs[target]).to_ascii_lowercase();
+                    bone.starts_with("larm_") || bone.starts_with("rarm_")
+                }))
+                .collect();
+            for ((position, ..), influence) in posed.iter_mut().zip(weights) {
+                let share = |only_arms: bool| influence.slots.iter().filter(|(bone, _)| !only_arms || arm[*bone]).map(|(_, weight)| *weight).sum::<f32>();
+                let body = 1.0 - share(true) / share(false);
+                let moved = onto_fo4_body(profile, *position);
+                (0..3).for_each(|axis| position[axis] += (moved[axis] - position[axis]) * body);
+            }
+        }
         let positions: Vec<[f32; 3]> = posed.iter().map(|(position, ..)| *position).collect();
-        let bound = self.bind_weights(&names, weights, &positions, &source_to_target, &mut target_refs, &mut target_binds, &mut target_indices)?;
+        let mut bound = self.bind_weights(&names, weights, &positions, &source_to_target, &mut target_refs, &mut target_binds, &mut target_indices)?;
+        if apparel {
+            self.follow_build(&positions, &mut bound, &mut target_refs, &mut target_binds, &mut target_indices)?;
+        }
         for (vertex, ((position, normal, original), mut merged)) in posed.into_iter().zip(bound).enumerate() {
             merged.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
             let discarded: f32 = merged.iter().skip(4).map(|(_, weight)| *weight).sum();
@@ -1028,6 +1147,68 @@ impl SkinContext {
                 merged
             })
             .collect())
+    }
+
+    /// FO4 widens a body by its `_skin` bones, about a fifth on an average build. Each core bone weight is shared out as
+    /// the body right under the vertex shares that bone with its `_skin` helpers, so apparel widens with it.
+    fn follow_build(
+        &self,
+        positions: &[[f32; 3]],
+        bound: &mut [Vec<(usize, f32)>],
+        target_refs: &mut Vec<usize>,
+        target_binds: &mut Vec<Option<BindMatrix>>,
+        target_indices: &mut HashMap<usize, usize>,
+    ) -> Result<(), String> {
+        const NEAREST: usize = 4;
+        if self.body_build.is_empty() {
+            return Ok(());
+        }
+        let core_names: HashMap<usize, &str> = self.bones.iter().map(|(name, (_, node, _))| (*node, name.as_str())).collect();
+        for (position, weights) in positions.iter().zip(bound) {
+            let cell = build_cell(*position);
+            let mut nearest: Vec<(f32, &BuildDonor)> = (0..27)
+                .filter_map(|n| self.body_build.get(&[cell[0] + n % 3 - 1, cell[1] + n / 3 % 3 - 1, cell[2] + n / 9 - 1]))
+                .flatten()
+                .map(|donor| ((0..3).map(|axis| (donor.0[axis] - position[axis]).powi(2)).sum::<f32>().sqrt(), donor))
+                .filter(|(distance, _)| *distance < BUILD_FAR)
+                .collect();
+            nearest.sort_by(|a, b| a.0.total_cmp(&b.0));
+            nearest.truncate(NEAREST);
+            let Some(follows) = nearest.first().map(|(d, _)| ((BUILD_FAR - d) / (BUILD_FAR - BUILD_NEAR)).min(1.0)) else { continue };
+            let mut shared: Vec<(usize, f32)> = Vec::new();
+            for &(target, weight) in weights.iter() {
+                let core = core_names.get(&target_refs[target]).copied().unwrap_or_default();
+                let mut family: Vec<(&str, f32)> = Vec::new();
+                for (distance, (_, bones)) in &nearest {
+                    family.extend(bones.iter().filter(|(_, c, _)| c == core).map(|(bone, _, w)| (bone.as_str(), w / (distance + 0.1))));
+                }
+                let total: f32 = family.iter().map(|(_, w)| w).sum();
+                let follows = if total > 0.0 { follows } else { 0.0 };
+                let mut parts = vec![(target, weight * (1.0 - follows))];
+                for (bone, share) in family.iter().filter(|_| follows > 0.0) {
+                    let part = match self.bones.get(*bone) {
+                        Some((_, node, world)) => *target_indices.entry(*node).or_insert_with(|| {
+                            target_refs.push(*node);
+                            target_binds.push(mat4_affine_inverse(world));
+                            target_refs.len() - 1
+                        }),
+                        None => target,
+                    };
+                    parts.push((part, weight * follows * share / total));
+                }
+                for (part, weight) in parts.into_iter().filter(|(_, weight)| *weight > 0.0) {
+                    match shared.iter_mut().find(|(bone, _)| *bone == part) {
+                        Some((_, value)) => *value += weight,
+                        None => shared.push((part, weight)),
+                    }
+                }
+            }
+            *weights = shared;
+        }
+        if target_refs.len() > 256 {
+            return Err("target skin has more than 256 bones".into());
+        }
+        Ok(())
     }
 
     fn bone_name(&self, id: usize) -> String {
@@ -1712,11 +1893,10 @@ mod tests {
         assert_eq!(context.custom_cloth_bones, 0);
     }
 
-    /// Starfield apparel has no FO4 weight shapes, so a Thin NPC's uniform binds core bones, not the
-    /// weight-scaled `_skin` helpers.
+    /// Every piece binds the `_skin` helpers that widen the FO4 body, legs and jacket alike.
     #[test]
     #[ignore = "requires extracted Starfield and FO4 assets"]
-    fn real_uniform_binds_no_weight_scaled_bones() {
+    fn real_uniform_follows_the_body_build() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let family = extracted().join("starfield/meshes/clothes/outfit_employee_uniform_formal_01");
         let dir = tempfile::tempdir().unwrap();
@@ -1735,13 +1915,22 @@ mod tests {
             let source = family.join(format!("outfit_employee_uniform_formal_{piece}_01_f.nif"));
             crate::sf_convert::convert_starfield_nif(&source, &output, &options).unwrap();
             let converted = NifFile::load(output).unwrap();
+            let mut names = Vec::new();
             for instance in converted.find_blocks("BSSkin::Instance") {
                 let Some(NifValue::Array(bones)) = converted.blocks[instance].get_field("Bones") else { panic!() };
                 for bone in bones {
                     let NifValue::Ref(id) = bone else { panic!() };
                     let Some(NifValue::String(name)) = converted.blocks[*id as usize].get_field("Name") else { panic!() };
-                    assert!(!name.ends_with("_skin") || name.starts_with("Neck"), "{piece} binds the weight-scaled {name}");
+                    names.push(name.clone());
                 }
+            }
+            let expected: &[&str] = match piece {
+                "lowerbody" => &["LLeg_Thigh_skin", "RLeg_Calf_skin"],
+                "upperbody" => &["Belly_skin", "Chest_skin"],
+                _ => &["LArm_UpperTwist1_skin"],
+            };
+            for bone in expected {
+                assert!(names.iter().any(|name| name == bone), "{piece} does not bind {bone}: {names:?}");
             }
         }
     }
@@ -1844,7 +2033,7 @@ mod tests {
         let skeleton = NifFile::load(skeleton_path.clone()).unwrap();
         let body = NifFile::load(skeleton_path.with_file_name("malebody.nif")).unwrap();
         let body: Vec<[f32; 3]> =
-            crate::skin_retarget::posed_body_core_weights(&body, &skeleton).into_iter().map(|(p, _)| p.map(|v| v as f32)).collect();
+            crate::skin_retarget::posed_body_weights(&body, &skeleton).into_iter().map(|(p, _)| p.map(|v| v as f32)).collect();
         let near = |p: [f32; 3]| body.iter().map(|b| (0..3).map(|a| (b[a] - p[a]).powi(2)).sum::<f32>().sqrt()).fold(f32::MAX, f32::min);
         let pick = |cloth_share: std::ops::RangeInclusive<f32>| {
             let points: Vec<[f32; 3]> = positions.iter().zip(&cloth).filter(|(_, c)| cloth_share.contains(*c)).map(|(p, _)| *p).collect();
@@ -1943,4 +2132,21 @@ mod tests {
         assert!(!rejected.exists());
     }
 
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn starfield_seat_and_crotch_land_on_fo4s() {
+        for (profile, seat, fo4_seat) in [(MALE_PROFILE, [5.0, -9.1, 59.5], 69.5), (FEMALE_PROFILE, [5.0, -9.6, 60.0], 68.0)] {
+            assert!(profile.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 < w[1].1), "heights keep their order");
+            assert!((onto_fo4_body(profile, seat)[2] - fo4_seat).abs() < 1.0);
+            assert!((onto_fo4_body(profile, [0.0, 0.0, 55.0])[2] - 60.0).abs() < 1.0, "crotch");
+            assert_eq!(onto_fo4_body(profile, [0.0, 0.0, 45.0])[0], 0.0, "a coat's middle does not split");
+            assert_eq!(onto_fo4_body(profile, [12.0, 2.0, 5.0]), [12.0, 2.0, 5.0], "feet stay");
+            assert_eq!(onto_fo4_body(profile, [3.0, -6.0, 114.0]), [3.0, -6.0, 114.0], "neck stays");
+        }
+    }
 }

@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use previs_native::assets::AssetResolver;
 use previs_native::plugin::LoadOrder;
+use previs_native::eligibility::{Eligibility, TargetSpace};
 use previs_native::previs::{Context, ModelCache, plan_interior_cell};
 use previs_native::scene::SceneBuilder;
 
@@ -18,7 +19,8 @@ fn main() {
     let load_order = LoadOrder::open(&plugin, &[plugin.parent().unwrap().to_owned(), PathBuf::from(&args[1])]).unwrap();
     let assets = AssetResolver::new(vec![plugin.parent().unwrap().join("data"), PathBuf::from(&args[2])], &[]).unwrap();
     let models = ModelCache::with_budget(args[3].parse::<usize>().unwrap() << 20);
-    let context = Context { load_order: &load_order, assets: &assets, models: &models, policy: Default::default(), small_model_cull: true };
+    let eligibility = Eligibility::build(&TargetSpace::new(&load_order));
+    let context = Context { load_order: &load_order, assets: &assets, models: &models, eligibility: &eligibility, policy: Default::default(), small_model_cull: true };
     let cells: Vec<_> = load_order.target().records_of(b"CELL").filter(|cell| {
         load_order.target().subrecords_at(cell).unwrap().first(b"DATA").is_some_and(|data| data[0] & 1 != 0)
     }).take(args[4].parse().unwrap()).map(|cell| cell.form_id).collect();

@@ -53,12 +53,16 @@ const POSES: [(u8, u16, f32, f32, f32, u16); 15] = [
     (12, SIT, 0.11, 51.31, 90.0, RIGHT),
     (13, SIT, 0.24, 55.07, 0.0, BEHIND),
     (14, SIT, -0.07, 55.01, 180.0, FRONT),
-    (15, SIT, -18.95, 47.2, 0.0, BEHIND),
+    (STOOL, SIT, -18.95, 47.2, 0.0, BEHIND),
     (16, SIT, -29.14, 87.46, 180.0, FRONT),
     (17, SIT, -0.07, 55.01, 180.0, FRONT),
     (18, SIT, -1.43, 35.53, 180.0, FRONT),
     (19, LEAN, -4.53, 23.95, 180.0, FRONT),
 ];
+
+/// A legacy stool's seat is 47.2 above its marker and the seat of FO4's bar stool pose 54, so its sitter hung over the stool.
+const STOOL: u8 = 15;
+const STOOL_POSE_DROP: f32 = 6.8;
 
 /// The remaining types (work, bar, rail and lean markers) are used where the actor stands.
 const IN_PLACE: (u16, f32, f32, f32, u16) = (LEAN, 0.0, 0.0, 0.0, FRONT);
@@ -125,6 +129,7 @@ pub fn fo4_markers(legacy: &[LegacyMarker]) -> Vec<Fo4Marker> {
         let (animation, right, forward, turn, entry) = pose(marker.kind);
         let (sin, cos) = marker.heading.sin_cos();
         let (x, y) = (marker.offset[0] + right * cos + forward * sin, marker.offset[1] - right * sin + forward * cos);
+        let z = marker.offset[2] - if marker.kind == STOOL { STOOL_POSE_DROP } else { 0.0 };
         let heading = (marker.heading + turn.to_radians()).rem_euclid(TAU);
         let heading = if heading < TAU { heading } else { 0.0 };
         let source = 1u32.checked_shl(index as u32).unwrap_or(0);
@@ -141,7 +146,7 @@ pub fn fo4_markers(legacy: &[LegacyMarker]) -> Vec<Fo4Marker> {
                 other.sources |= source;
                 *count += 1.0;
             }
-            None => markers.push((Fo4Marker { offset: [x, y, marker.offset[2]], heading, animation, entry, sources: source }, 1.0)),
+            None => markers.push((Fo4Marker { offset: [x, y, z], heading, animation, entry, sources: source }, 1.0)),
         }
     }
     markers.into_iter().map(|(marker, _)| marker).collect()
@@ -166,6 +171,12 @@ mod tests {
         assert!(near(seat.offset[0], 0.07, 0.01) && near(seat.offset[1], -0.01, 0.01) && seat.offset[2] == -30.0, "{seat:?}");
         assert!(near(seat.heading, 0.0, 1e-4) || near(seat.heading, TAU, 1e-4), "faces the way the actor came from: {seat:?}");
         assert_eq!((seat.animation, seat.entry, seat.sources), (SIT, FRONT, 1));
+    }
+
+    #[test]
+    fn a_stool_puts_its_sitter_down_on_its_seat() {
+        let [stool] = fo4_markers(&[spot(0.0, 0.0, 0.0, STOOL)])[..] else { panic!("one seat") };
+        assert!(near(stool.offset[2] + 54.0, -30.0 + 47.2, 0.01), "FO4's pose sits at the stool's height: {stool:?}");
     }
 
     #[test]

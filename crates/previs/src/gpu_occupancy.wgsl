@@ -158,12 +158,24 @@ fn tri_i(base: u32, i: u32) -> i32 {
     return bitcast<i32>(tris[base + i]);
 }
 
-@compute @workgroup_size(256)
-fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
-    let gid = (wg.y * P.groups_x + wg.x) * 256u + li;
-    if gid >= P.total_cols {
-        return;
-    }
+// One column of a triangle and the voxels `[first, end)` along `axis` its plane crosses there.
+struct Column {
+    t0: vec3<f32>,
+    t1: vec3<f32>,
+    t2: vec3<f32>,
+    triangle: u32,
+    axis: u32,
+    ua: u32,
+    va: u32,
+    u: i32,
+    v: i32,
+    lo: i32,
+    first: i32,
+    end: i32,
+}
+
+fn column(gid: u32) -> Column {
+    var out: Column;
     var low_t = 0u;
     var high_t = P.tri_count;
     while high_t - low_t > 1u {
@@ -212,37 +224,55 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
         let q = divide(bitcast<u32>(num), na);
         if !q.ok {
             atomicStore(&fallback[t], 1u);
-            return;
+            return out;
         }
         low = min(low, q.value);
         high = max(high, q.value);
     }
     let from_f = max(r(floor(r(low * P.inv_voxel)) - 1.0), f32(lo[axis]));
     if from_f >= f32(hi[axis]) {
-        return;
+        return out;
     }
     let first = i32(from_f);
     let end = i32(max(min(r(floor(r(high * P.inv_voxel)) + 2.0), f32(hi[axis])), f32(first)));
-    let h = P.half;
+    return Column(t0, t1, t2, t, axis, ua, va, u, v, lo[axis], first, end);
+}
+
+fn voxel_at(c: Column, w: i32) -> vec3<i32> {
+    var at = vec3<i32>(0);
+    at[c.axis] = w;
+    at[c.ua] = c.u;
+    at[c.va] = c.v;
+    return at;
+}
+
+fn touches(c: Column, at: vec3<i32>) -> bool {
+    let centre = vec3<f32>(
+        r(r(f32(at.x) * P.voxel) + P.half),
+        r(r(f32(at.y) * P.voxel) + P.half),
+        r(r(f32(at.z) * P.voxel) + P.half),
+    );
+    return overlaps(c.t0, c.t1, c.t2, centre, P.half);
+}
+
+@compute @workgroup_size(256)
+fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+    let gid = (wg.y * P.groups_x + wg.x) * 256u + li;
+    if gid >= P.total_cols {
+        return;
+    }
+    let c = column(gid);
     let origin = vec3<i32>(P.ox, P.oy, P.oz);
     let block = 1u << P.block_shift;
     let extent = vec3<i32>(vec3<u32>(P.bdx, P.bdy, P.bdz) << vec3<u32>(P.block_shift));
     let block_words = (block * block * block) / 32u;
-    for (var w = first; w < end; w++) {
-        var at = vec3<i32>(0);
-        at[axis] = w;
-        at[ua] = u;
-        at[va] = v;
+    for (var w = c.first; w < c.end; w++) {
+        let at = voxel_at(c, w);
         let local = at - origin;
         if any(local < vec3<i32>(0)) || any(local >= extent) {
             continue;
         }
-        let centre = vec3<f32>(
-            r(r(f32(at.x) * voxel) + h),
-            r(r(f32(at.y) * voxel) + h),
-            r(r(f32(at.z) * voxel) + h),
-        );
-        if overlaps(t0, t1, t2, centre, h) {
+        if touches(c, at) {
             let l = vec3<u32>(local);
             let b = l >> vec3<u32>(P.block_shift);
             let m = l & vec3<u32>(block - 1u);
@@ -251,6 +281,27 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
             atomicOr(&bits[block_index * block_words + bit / 32u], 1u << (bit % 32u));
         }
     }
+}
+
+// Per column, the voxels its triangle touches: a mask over 8 of them above how far the first lies from the
+// triangle's low bound. `bits` holds one word per column.
+@compute @workgroup_size(256)
+fn hits(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= P.total_cols {
+        return;
+    }
+    let c = column(id.x);
+    if c.end - c.first > 8 {
+        atomicStore(&fallback[c.triangle], 1u);
+        return;
+    }
+    var mask = 0u;
+    for (var w = c.first; w < c.end; w++) {
+        if touches(c, voxel_at(c, w)) {
+            mask |= 1u << u32(w - c.first);
+        }
+    }
+    atomicStore(&bits[id.x], mask | u32(c.first - c.lo) << 8u);
 }
 
 // Test entry: `divide` on (numerator, denominator) bit pairs in `tris`, results as

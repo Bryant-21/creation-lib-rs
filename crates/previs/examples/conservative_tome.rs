@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use previs_native::assets::AssetResolver;
 use previs_native::plugin::LoadOrder;
+use previs_native::eligibility::{Eligibility, TargetSpace};
 use previs_native::previs::{self, ClusterPlan, Context, ModelCache};
 use previs_native::records::{self, ReferencePolicy};
 use previs_native::scene::{SceneBuilder, SceneSink};
@@ -147,11 +148,13 @@ fn main() {
     let loose_roots = std::env::var_os("EXTRACTED").map(PathBuf::from).into_iter().collect();
     let assets = AssetResolver::new(loose_roots, &archives(&data)).unwrap();
     let models = ModelCache::default();
+    let eligibility = Eligibility::build(&TargetSpace::new(&load_order));
     let context = Context {
         load_order: &load_order,
         assets: &assets,
         models: &models,
-        policy: ReferencePolicy { accept_layer: true },
+        eligibility: &eligibility,
+        policy: ReferencePolicy { accept_layer: true, ..Default::default() },
         small_model_cull: true,
     };
     let context = &context;

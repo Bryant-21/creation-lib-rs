@@ -223,7 +223,6 @@ pub fn compile_source_with_path(
     }
     let script_docstring = parsed.script_docstring.clone();
     let property_groups = parsed.property_groups.clone();
-    let struct_names = parsed.struct_names.clone();
     let Some(ast) = parsed.ast else {
         return CompileResult {
             ok: false,
@@ -259,7 +258,6 @@ pub fn compile_source_with_path(
         flags,
         &script_docstring,
         &property_groups,
-        &struct_names,
         source_script_name.as_deref(),
     );
     crate::pex_writer::neutralize_identity_fields(&mut payload);

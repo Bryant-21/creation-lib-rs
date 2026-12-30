@@ -65,41 +65,48 @@ fn portal_expand(lo: [f32; 3], hi: [f32; 3]) -> f32 {
 /// worth it, one box per quadrant around a corner of theirs. Each extra rect must save more than `cost` of area. Of
 /// more than 128 rects it only takes the box. A box covers every rect in it, so a merge never hides anything.
 pub(crate) fn reduce_rects(rects: &[Rect], cost: f32) -> Vec<Rect> {
-    let bounds = |list: &[Rect]| {
-        list.iter().fold(([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]), |(lo, hi), r| {
-            (std::array::from_fn(|k| lo[k].min(r.0[k])), std::array::from_fn(|k| hi[k].max(r.1[k])))
-        })
-    };
+    const NOTHING: Rect = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
+    let grow = |(lo, hi): Rect, r: &Rect| -> Rect { (std::array::from_fn(|k| lo[k].min(r.0[k])), std::array::from_fn(|k| hi[k].max(r.1[k]))) };
     let area = |r: &Rect| (r.1[0] - r.0[0]) * (r.1[1] - r.0[1]);
-    let mut best = vec![bounds(rects)];
+    let whole = rects.iter().fold(NOTHING, grow);
     if rects.len() == 1 || rects.len() > 128 {
-        return best;
+        return vec![whole];
     }
-    let price = |list: &[Rect]| list.iter().map(area).sum::<f32>() + cost * list.len() as f32;
     // Quantised planes put a tie on either side of the line; a tie keeps the fewer rects.
     let slack = cost * 0.01;
-    let mut best_price = price(&best);
+    // A split has two rects or more, which together cover the largest of `rects`.
+    if area(&whole) - rects.iter().map(area).fold(0.0, f32::max) <= cost {
+        return vec![whole];
+    }
+    let mut best = ([whole, NOTHING, NOTHING, NOTHING], 1);
+    let mut best_price = area(&whole) + cost;
     for r in rects {
         for corner in [[r.0[0], r.0[1]], [r.0[0], r.1[1]], [r.1[0], r.0[1]], r.1] {
-            let mut quadrants: [Vec<Rect>; 4] = Default::default();
+            let mut split = [NOTHING; 4];
             for r in rects {
-                for (q, list) in quadrants.iter_mut().enumerate() {
+                for (q, quadrant) in split.iter_mut().enumerate() {
                     let high = [q & 1 == 1, q & 2 == 2];
                     let lo: [f32; 2] = std::array::from_fn(|k| if high[k] { r.0[k].max(corner[k]) } else { r.0[k] });
                     let hi: [f32; 2] = std::array::from_fn(|k| if high[k] { r.1[k] } else { r.1[k].min(corner[k]) });
                     if lo[0] < hi[0] && lo[1] < hi[1] {
-                        list.push((lo, hi));
+                        *quadrant = grow(*quadrant, &(lo, hi));
                     }
                 }
             }
-            let split: Vec<Rect> = quadrants.iter().filter(|q| !q.is_empty()).map(|q| bounds(q)).collect();
-            let split_price = price(&split);
+            let mut used = 0;
+            for q in 0..4 {
+                if split[q].0[0] < split[q].1[0] {
+                    split[used] = split[q];
+                    used += 1;
+                }
+            }
+            let split_price = split[..used].iter().map(area).sum::<f32>() + cost * used as f32;
             if split_price < best_price - slack {
-                (best, best_price) = (split, split_price);
+                (best, best_price) = ((split, used), split_price);
             }
         }
     }
-    best
+    best.0[..best.1].to_vec()
 }
 
 fn encode_portal(key: &PortalKey, (plane, lo, hi): PortalQuad, box_lo: [f32; 3], box_hi: [f32; 3], leaf_target: bool) -> Portal {
@@ -640,5 +647,58 @@ pub(crate) mod tests {
         }
         let after: Vec<_> = points.iter().map(|&p| visible_objects(&parsed, p).unwrap()).collect();
         assert_eq!(after, before);
+    }
+
+    /// [`reduce_rects`] with every quadrant's clipped rects listed and no early way out.
+    fn reduce_rects_listed(rects: &[Rect], cost: f32) -> Vec<Rect> {
+        let bounds = |list: &[Rect]| {
+            list.iter().fold(([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]), |(lo, hi), r| {
+                (std::array::from_fn(|k| lo[k].min(r.0[k])), std::array::from_fn(|k| hi[k].max(r.1[k])))
+            })
+        };
+        let price = |list: &[Rect]| list.iter().map(|r| (r.1[0] - r.0[0]) * (r.1[1] - r.0[1])).sum::<f32>() + cost * list.len() as f32;
+        let mut best = vec![bounds(rects)];
+        for r in rects {
+            for corner in [[r.0[0], r.0[1]], [r.0[0], r.1[1]], [r.1[0], r.0[1]], r.1] {
+                let split: Vec<Rect> = (0..4)
+                    .filter_map(|q| {
+                        let side = |k: usize| if q >> k & 1 == 1 { (corner[k], f32::INFINITY) } else { (f32::NEG_INFINITY, corner[k]) };
+                        let clipped: Vec<Rect> = rects
+                            .iter()
+                            .map(|r| (std::array::from_fn(|k| r.0[k].max(side(k).0)), std::array::from_fn(|k| r.1[k].min(side(k).1))))
+                            .filter(|(lo, hi): &Rect| lo[0] < hi[0] && lo[1] < hi[1])
+                            .collect();
+                        (!clipped.is_empty()).then(|| bounds(&clipped))
+                    })
+                    .collect();
+                if price(&split) < price(&best) - cost * 0.01 {
+                    best = split;
+                }
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn reduced_rects_match_the_listed_search() {
+        let mut state = 3u32;
+        let mut random = |below: u32| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 16) % below
+        };
+        let mut split = 0;
+        for round in 0..400 {
+            let rects: Vec<Rect> = (0..1 + random(12))
+                .map(|_| {
+                    let lo = [random(64) as f32 * 16.0, random(64) as f32 * 16.0];
+                    (lo, [lo[0] + (1 + random(24)) as f32 * 16.0, lo[1] + (1 + random(24)) as f32 * 16.0])
+                })
+                .collect();
+            let cost = [512.0, 8192.0, 131_072.0, 524_288.0][round % 4];
+            let reduced = reduce_rects(&rects, cost);
+            assert_eq!(reduced, reduce_rects_listed(&rects, cost), "{rects:?} at {cost}");
+            split += usize::from(reduced.len() > 1);
+        }
+        assert!((50..350).contains(&split), "{split} of 400 split");
     }
 }

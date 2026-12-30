@@ -4,7 +4,7 @@
 //! than `CLEARANCE`, is pushed out along the body's normal, and the push is spread over the outfit's surface so seams and
 //! pockets move with the cloth. Cloth already clear of the body is left as authored.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::body_morph::barycentric;
 use super::{BindMatrix, SkinnedShape, add, cross, dot, length, posed_vertices, scale, set_point, skinned_shapes, sub, triangles, vertex_views};
@@ -128,27 +128,33 @@ fn append_shape(surface: &mut BodySurface, posed: &[Option<[f64; 3]>], tris: &[[
     }
 }
 
-/// Shape by shape: fur over a vest over a skin strip is three layers.
-pub(super) fn tuck_skin_behind_cloth(nif: &mut NifFile, skin: &[SkinnedShape], cloth: &[SkinnedShape]) -> usize {
+/// Shape by shape: fur over a vest over a skin strip is three layers. An `under_skin` (shape, triangle) is no layer over it.
+pub(super) fn tuck_skin_behind_cloth(nif: &mut NifFile, skin: &[SkinnedShape], cloth: &[SkinnedShape], under_skin: &HashSet<(usize, [usize; 3])>) -> usize {
     let mut moved = 0;
     for layer in cloth {
         let mut surface = BodySurface::default();
         let positions: Vec<Option<[f64; 3]>> = vertex_views(nif, layer.shape).iter().map(|v| Some(v.position)).collect();
-        append_shape(&mut surface, &positions, &triangles(&nif.blocks[layer.shape]));
+        let over: Vec<_> = triangles(&nif.blocks[layer.shape]).into_iter().filter(|&t| !under_skin.contains(&(layer.shape, t))).collect();
+        append_shape(&mut surface, &positions, &over);
         if surface.triangles.is_empty() {
             continue;
         }
         let grid = TriangleGrid::new(&surface.triangles, REACH);
         let mut scratch = Vec::new();
         for shape in skin {
+            let facing = vertex_normals(&vertex_views(nif, shape.shape).iter().map(|v| v.position).collect::<Vec<_>>(), &triangles(&nif.blocks[shape.shape]));
             let Some(NifValue::Array(vertices)) = nif.blocks[shape.shape].fields.get_mut("Vertex Data") else { continue };
-            for vertex in vertices.iter_mut() {
+            for (vertex, facing) in vertices.iter_mut().zip(facing) {
                 let NifValue::Struct(fields) = vertex else { continue };
                 let Some(value) = fields.get_mut("Vertex") else { continue };
                 let Some(p) = super::point(value) else { continue };
                 let Some(candidates) = grid.candidates(p, &mut scratch) else { continue };
                 let mut best: Option<(f64, usize, [f64; 3], Option<usize>)> = None;
                 for &i in candidates {
+                    // The inside and the edges of a thick strap: behind those is no place under it.
+                    if dot(surface.normals[i as usize], facing) < 0.0 {
+                        continue;
+                    }
                     let (q, edge) = closest_on_triangle(p, &surface.triangles[i as usize]);
                     let d = length(sub(p, q));
                     if d < REACH && best.is_none_or(|(bd, ..)| d < bd) {
@@ -159,7 +165,7 @@ pub(super) fn tuck_skin_behind_cloth(nif: &mut NifFile, skin: &[SkinnedShape], c
                 let n = surface.normals[i];
                 let offset = sub(p, q);
                 let along = dot(offset, n);
-                if edge.is_some_and(|e| surface.open[i][e]) && length(sub(offset, scale(n, along))) > EDGE_REACH {
+                if edge.is_some() && length(sub(offset, scale(n, along))) > EDGE_REACH {
                     continue;
                 }
                 if along > -TUCK_GAP && along < TUCK_REACH {
@@ -170,6 +176,17 @@ pub(super) fn tuck_skin_behind_cloth(nif: &mut NifFile, skin: &[SkinnedShape], c
         }
     }
     moved
+}
+
+fn vertex_normals(points: &[[f64; 3]], tris: &[[usize; 3]]) -> Vec<[f64; 3]> {
+    let mut normals = vec![[0.0; 3]; points.len()];
+    for t in tris {
+        let n = cross(sub(points[t[1]], points[t[0]]), sub(points[t[2]], points[t[0]]));
+        for &v in t {
+            normals[v] = add(normals[v], n);
+        }
+    }
+    normals
 }
 
 /// Closest point on triangle `t` to `p` and the open edge it lies on, if any (Ericson, RTCD 5.1.5).
@@ -656,7 +673,7 @@ mod tests {
         };
         let cloth = shape_of(&[[-5.0, -5.0, 0.0], [5.0, -5.0, 0.0], [5.0, 5.0, 0.0], [-5.0, 5.0, 0.0]], &[[0, 1, 2], [0, 2, 3]]);
         let skin = shape_of(&[[1.0, 1.0, 0.5], [-1.0, 1.0, -3.0], [1.0, -1.0, 4.0]], &[]);
-        assert_eq!(tuck_skin_behind_cloth(&mut nif, std::slice::from_ref(&skin), std::slice::from_ref(&cloth)), 1);
+        assert_eq!(tuck_skin_behind_cloth(&mut nif, std::slice::from_ref(&skin), std::slice::from_ref(&cloth), &HashSet::new()), 1);
         let Some(NifValue::Array(vertices)) = nif.blocks[skin.shape].get_field("Vertex Data") else { panic!() };
         let z = |i: usize| match &vertices[i] {
             NifValue::Struct(f) => match f.get("Vertex") {

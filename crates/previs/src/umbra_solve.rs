@@ -15,8 +15,9 @@ use crate::combined::CombinedRow;
 use crate::f32ops::Vec3;
 use crate::gpu;
 use crate::umbra_cells::{self, Node, Rect};
+use crate::umbra_query::MAX_TILE_DEPTH;
 use crate::scene::{
-    Geometry, INSTANCE_BOX_LISTED, INSTANCE_GATE, INSTANCE_OCCLUDER, INSTANCE_TARGET, Instance, LandSurface, Scene, SceneSink, ShapeBox, ShapeBoxSink,
+    Geometry, INSTANCE_BOX_LISTED, INSTANCE_GATE, INSTANCE_OCCLUDER, INSTANCE_TARGET, INSTANCE_UNLISTED, Instance, LandSurface, Scene, SceneSink, ShapeBox, ShapeBoxSink,
     instance, land_instance, visible_lands,
 };
 
@@ -63,20 +64,31 @@ impl Default for SolveParams {
 }
 
 impl SolveParams {
+    /// A lattice whose voxels are this one's blocks, to count the blocks a scene touches.
+    pub(crate) fn of_blocks(&self) -> Self {
+        Self { voxel_size: self.block_size, block_size: self.block_size * 8.0, ..*self }
+    }
+
     fn block_voxels(&self) -> usize {
         (self.block_size / self.voxel_size).round().max(1.0) as usize
     }
 }
 
-/// Admission estimate for a bounded camera volume, including labels and relabel scratch.
+const BASE_WORKING_BYTES: u64 = 256 << 20;
+
+/// Admission estimate for a bounded camera volume, as if geometry filled it: labels and relabel scratch.
 pub fn estimated_working_bytes(bounds: Aabb, params: &SolveParams) -> u64 {
     let blocks = (0..3).map(|axis| {
         ((bounds.max[axis] / params.block_size).ceil() - (bounds.min[axis] / params.block_size).floor()).max(1.0) as u64
     }).fold(1u64, u64::saturating_mul);
-    // shortcut: charge the whole camera box; refine with sparse geometry measurements if empty,
-    // large interiors lose useful concurrency.
     let voxels = (params.block_size / params.voxel_size) as u64;
-    (256u64 << 20).saturating_add(blocks.saturating_mul(voxels.pow(3).saturating_mul(12)))
+    BASE_WORKING_BYTES.saturating_add(blocks.saturating_mul(voxels.pow(3).saturating_mul(12)))
+}
+
+/// Admission estimate for geometry that touches `blocks` blocks. A solve's memory follows those, not the empty space
+/// around them: FO76's largest interiors peak at 4 to 7 KiB for each, tome included.
+pub fn occupied_working_bytes(blocks: u64) -> u64 {
+    BASE_WORKING_BYTES + blocks * (8 << 10)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -150,7 +162,7 @@ pub struct Object {
     pub max_distance: f32,
     /// The voxels its triangles touch, sorted (`None` for a box-only target). A surface is seen only from the empty
     /// voxels next to it, so the object is listed in their cells; a box reaching through a wall would otherwise
-    /// show it from the room behind.
+    /// show it from the room behind. An empty one is listed nowhere.
     pub surface: Option<Arc<[[i32; 3]]>>,
     /// The box the tome gives the game when it is not `bounds`: for a placed reference, CK's, the base's OBND placed by
     /// the reference. The game draws a listed object when this box's screen rect meets a reached cell's coverage.
@@ -252,8 +264,19 @@ pub struct Occupancy {
     pub gates: Vec<u32>,
     z_range: [f32; 2],
     scratch: Vec<Vec3>,
+    /// The voxels the target being added touches so far, as this set's solid ones.
+    touched: Option<Box<Occupancy>>,
     gpu: Option<gpu::Batch>,
+    /// Queued triangles of targets, whose touched voxels are wanted too, and where each target's start.
+    gpu_targets: (gpu::Batch, Vec<QueuedTarget>),
     pub gpu_stats: GpuStats,
+}
+
+struct QueuedTarget {
+    /// Its index in [`Occupancy::objects`].
+    object: usize,
+    first_triangle: usize,
+    solid: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]
@@ -274,19 +297,29 @@ impl Occupancy {
         let voxel = params.voxel_size;
         let index = |v: f32| (v as f64 / voxel as f64).floor() as i32;
         Occupancy {
+            footprint: footprint.map(|f| std::array::from_fn(|a| [index(f.min[a]), (f.max[a] as f64 / voxel as f64).ceil() as i32])),
+            ..Self::on(voxel, block)
+        }
+    }
+
+    /// An empty occupancy without a footprint.
+    fn on(voxel: f32, block: usize) -> Self {
+        Occupancy {
             voxel,
             block,
             words: (block * block * block).div_ceil(64),
             slots: FxHashMap::default(),
             bits: Vec::new(),
             recent: None,
-            footprint: footprint.map(|f| std::array::from_fn(|a| [index(f.min[a]), (f.max[a] as f64 / voxel as f64).ceil() as i32])),
+            footprint: None,
             gate_voxels: Vec::new(),
             objects: Vec::new(),
             gates: Vec::new(),
             z_range: [f32::INFINITY, f32::NEG_INFINITY],
             scratch: Vec::new(),
+            touched: None,
             gpu: None,
+            gpu_targets: Default::default(),
             gpu_stats: GpuStats::default(),
         }
     }
@@ -339,6 +372,68 @@ impl Occupancy {
         self.gpu = Some(batch);
     }
 
+    /// Finds the queued targets' surfaces and marks the solid ones' voxels.
+    fn flush_targets(&mut self) {
+        let (batch, targets) = std::mem::take(&mut self.gpu_targets);
+        if batch.is_empty() {
+            return;
+        }
+        let started = Instant::now();
+        let mut touched = self.touched.take().unwrap_or_else(|| Box::new(Self::on(self.voxel, self.block)));
+        let mut next = 0;
+        for run in batch.hit_runs() {
+            let hits = gpu::hits(&batch, run.clone(), self.voxel);
+            self.gpu_stats.failed |= hits.is_err();
+            let mut columns = hits.as_ref().map_or(&[][..], |hits| &hits.columns);
+            for triangle in run.clone() {
+                while next < targets.len() && targets[next].first_triangle == triangle {
+                    if next > 0 {
+                        self.set_surface(&targets[next - 1], &mut touched);
+                    }
+                    next += 1;
+                }
+                let queued = batch.get(triangle);
+                let on_cpu = hits.as_ref().map_or(1, |hits| hits.fallback[triangle - run.start]) != 0;
+                if !columns.is_empty() {
+                    let [ua, va] = other_axes(queued.axis);
+                    let width = (queued.hi[ua] - queued.lo[ua]) as usize;
+                    let (own, rest) = columns.split_at(width * (queued.hi[va] - queued.lo[va]) as usize);
+                    columns = rest;
+                    for (index, &hit) in own.iter().enumerate().filter(|(_, hit)| !on_cpu && *hit & 0xff != 0) {
+                        let mut at = [0; 3];
+                        at[ua] = queued.lo[ua] + (index % width) as i32;
+                        at[va] = queued.lo[va] + (index / width) as i32;
+                        for bit in (0..8).filter(|bit| hit >> bit & 1 == 1) {
+                            at[queued.axis] = queued.lo[queued.axis] + (hit >> 8) as i32 + bit;
+                            touched.set_solid(at);
+                        }
+                    }
+                }
+                if on_cpu {
+                    self.gpu_stats.fallback += 1;
+                    self.fill_columns(&queued, NO_GATE, Some(&mut touched), false);
+                }
+            }
+        }
+        self.set_surface(&targets[next - 1], &mut touched);
+        self.touched = Some(touched);
+        self.gpu_stats.triangles += batch.len();
+        self.gpu_stats.flushes += 1;
+        self.gpu_stats.seconds += started.elapsed().as_secs_f64();
+    }
+
+    /// Adds the voxels in `touched` to a target's surface, leaving none there.
+    fn set_surface(&mut self, target: &QueuedTarget, touched: &mut Occupancy) {
+        for &at in self.objects[target.object].surface.as_deref().unwrap_or_default() {
+            touched.set_solid(at);
+        }
+        let surface = touched.take_solid();
+        if target.solid {
+            surface.iter().for_each(|&at| self.set_solid(at));
+        }
+        self.objects[target.object].surface = (!surface.is_empty()).then(|| surface.into());
+    }
+
     pub fn drop_small_model_cull(&mut self) {
         for object in &mut self.objects {
             object.max_distance = f32::MAX;
@@ -372,8 +467,12 @@ impl Occupancy {
         } else {
             NO_GATE
         };
-        let mut surface = Vec::new();
-        if occludes || target {
+        let bounds = if target { target_bounds(geometry, &instance.transform) } else { None };
+        let listed_by_box = instance.flags & (INSTANCE_UNLISTED | INSTANCE_BOX_LISTED) != 0;
+        let mut touched =
+            (bounds.is_some() && !listed_by_box).then(|| self.touched.take().unwrap_or_else(|| Box::new(Self::on(self.voxel, self.block))));
+        let first_triangle = self.gpu_targets.0.len();
+        if occludes || touched.is_some() {
             let mut world = std::mem::take(&mut self.scratch);
             world.clear();
             world.extend(geometry.vertices.iter().map(|v| transform_point(&instance.transform, v)));
@@ -382,16 +481,21 @@ impl Occupancy {
                 else {
                     continue;
                 };
-                self.rasterize(&[*a, *b, *c], gate, target.then_some(&mut surface), occludes);
+                self.rasterize(&[*a, *b, *c], gate, touched.as_deref_mut(), occludes);
             }
             self.scratch = world;
         }
-        if target && let Some(bounds) = target_bounds(geometry, &instance.transform) {
-            surface.sort_unstable();
-            surface.dedup();
-            let box_listed = instance.flags & INSTANCE_BOX_LISTED != 0;
-            let surface = (!surface.is_empty() && !box_listed).then(|| surface.into());
+        let surface = touched.as_deref_mut().map(Occupancy::take_solid).unwrap_or_default();
+        self.touched = touched.or(self.touched.take());
+        if let Some(bounds) = bounds {
+            if self.gpu_targets.0.len() > first_triangle {
+                self.gpu_targets.1.push(QueuedTarget { object: self.objects.len(), first_triangle, solid: occludes });
+            }
+            let surface = if instance.flags & INSTANCE_UNLISTED != 0 { Some(Arc::default()) } else { (!surface.is_empty()).then(|| surface.into()) };
             self.objects.push(Object { user_id: instance.object_id, bounds, max_distance: cull_distance(instance), surface, tome_box: None });
+        }
+        if self.gpu_targets.0.full() {
+            self.flush_targets();
         }
     }
 
@@ -400,8 +504,8 @@ impl Occupancy {
         self.rasterize(tri, gate, None, true);
     }
 
-    /// Marks the voxels `tri` touches solid when `solid`, and adds them to `surface`.
-    fn rasterize(&mut self, tri: &[Vec3; 3], gate: u32, surface: Option<&mut Vec<[i32; 3]>>, solid: bool) {
+    /// Marks the voxels `tri` touches solid when `solid`, and in `touched`.
+    fn rasterize(&mut self, tri: &[Vec3; 3], gate: u32, mut touched: Option<&mut Occupancy>, solid: bool) {
         let bounds = triangle_bounds(tri);
         if solid {
             self.z_range = [self.z_range[0].min(bounds.min[2]), self.z_range[1].max(bounds.max[2])];
@@ -432,25 +536,35 @@ impl Occupancy {
         let offset = dot(&normal, &tri[0]);
         let queued = gpu::Queued { tri: *tri, normal, offset, axis, lo, hi };
         if gate == NO_GATE
-            && solid
-            && surface.is_none()
             && let Some(batch) = &mut self.gpu
             && gpu::exact_on_gpu(tri, &lo, &hi)
-            && batch.push(&queued)
         {
-            if batch.full() {
-                self.flush_gpu();
+            if touched.is_some() {
+                if self.gpu_targets.0.push(&queued) {
+                    return;
+                }
+            } else if batch.push(&queued) {
+                if batch.full() {
+                    self.flush_gpu();
+                }
+                return;
             }
+        }
+        // Most triangles are smaller than a voxel, and the target's others already touch all theirs.
+        if let Some(touched) = touched.as_deref_mut()
+            && (0..3).all(|a| hi[a] - lo[a] <= 2)
+            && (lo[2]..hi[2]).all(|z| (lo[1]..hi[1]).all(|y| (lo[0]..hi[0]).all(|x| touched.is_solid([x, y, z]))))
+        {
             return;
         }
-        self.fill_columns(&queued, gate, surface, solid);
+        self.fill_columns(&queued, gate, touched, solid);
     }
 
     fn fill_columns(
         &mut self,
         &gpu::Queued { ref tri, normal, offset, axis, lo, hi }: &gpu::Queued,
         gate: u32,
-        mut surface: Option<&mut Vec<[i32; 3]>>,
+        mut touched: Option<&mut Occupancy>,
         solid: bool,
     ) {
         let voxel = self.voxel;
@@ -469,16 +583,19 @@ impl Occupancy {
                     at[axis] = w;
                     at[ua] = u;
                     at[va] = v;
-                    let filled = solid && gate == NO_GATE && self.is_solid(at);
-                    if filled && surface.is_none() {
+                    let known = match touched.as_deref_mut() {
+                        Some(touched) => touched.is_solid(at),
+                        None => solid && gate == NO_GATE && self.is_solid(at),
+                    };
+                    if known {
                         continue;
                     }
                     let centre = at.map(|i| i as f32 * voxel + half);
                     if triangle_overlaps_box(tri, &centre, &[half; 3]) {
-                        if let Some(surface) = surface.as_deref_mut() {
-                            surface.push(at);
+                        if let Some(touched) = touched.as_deref_mut() {
+                            touched.set_solid(at);
                         }
-                        if solid && !filled {
+                        if solid {
                             if gate == NO_GATE {
                                 self.set_solid(at);
                             } else {
@@ -529,6 +646,29 @@ impl Occupancy {
         self.bits[slot as usize * self.words + bit / 64] |= 1 << (bit % 64);
     }
 
+    /// Every solid voxel, sorted, leaving none.
+    fn take_solid(&mut self) -> Vec<[i32; 3]> {
+        let shift = self.block.trailing_zeros();
+        let mask = self.block - 1;
+        let mut out = Vec::new();
+        for (block, slot) in self.slots.drain() {
+            let start = slot as usize * self.words;
+            for (index, &word) in self.bits[start..start + self.words].iter().enumerate() {
+                let mut word = word;
+                while word != 0 {
+                    let bit = index * 64 + word.trailing_zeros() as usize;
+                    let local = [bit & mask, bit >> shift & mask, bit >> (2 * shift)];
+                    out.push(std::array::from_fn(|a| (block[a] << shift) + local[a] as i32));
+                    word &= word - 1;
+                }
+            }
+        }
+        self.bits.clear();
+        self.recent = None;
+        out.sort_unstable();
+        out
+    }
+
     fn block_bits(&self, block: [i32; 3]) -> Option<&[u64]> {
         debug_assert!(self.gpu.as_ref().is_none_or(gpu::Batch::is_empty), "read before the GPU batch was flushed");
         let slot = *self.slots.get(&block)? as usize;
@@ -537,7 +677,10 @@ impl Occupancy {
 
     /// Adds `other`'s solid voxels and Z range; its queued triangles join this
     /// occupancy's queue, or are rasterized if this one has none.
+    ///
+    /// Its targets' queued triangles must have gone to [`Self::append`] or [`Self::flush_targets`].
     fn merge(&mut self, mut other: Occupancy) {
+        debug_assert!(other.gpu_targets.0.is_empty(), "queued targets would be lost");
         if let Some(queued) = other.gpu.take() {
             match &mut self.gpu {
                 Some(batch) => {
@@ -567,11 +710,27 @@ impl Occupancy {
         self.z_range = [self.z_range[0].min(other.z_range[0]), self.z_range[1].max(other.z_range[1])];
     }
 
+    /// [`Self::merge`] of `other` with its objects, after this one's.
+    fn append(&mut self, mut other: Occupancy) {
+        let (objects, triangles) = (self.objects.len(), self.gpu_targets.0.len());
+        let (batch, targets) = std::mem::take(&mut other.gpu_targets);
+        self.gpu_targets.0.append(batch);
+        self.gpu_targets.1.extend(
+            targets.into_iter().map(|t| QueuedTarget { object: t.object + objects, first_triangle: t.first_triangle + triangles, ..t }),
+        );
+        self.objects.append(&mut other.objects);
+        self.merge(other);
+        if self.gpu_targets.0.full() {
+            self.flush_targets();
+        }
+    }
+
     /// Rasterizes queued triangles and orders the gate voxels; call once every instance is in.
     ///
     /// A door voxel another occluder also touches belongs to that occluder, as in CK's tomes: a door reaching
     /// through a floor or wall joins no cells across it.
     pub fn seal(&mut self) {
+        self.flush_targets();
         self.flush_gpu();
         let mut gate_voxels = std::mem::take(&mut self.gate_voxels);
         gate_voxels.sort_unstable();
@@ -581,6 +740,10 @@ impl Occupancy {
             self.set_solid(at);
         }
         self.gate_voxels = gate_voxels;
+    }
+
+    pub(crate) fn solid_voxels(&self) -> u64 {
+        self.bits.iter().map(|w| u64::from(w.count_ones())).sum()
     }
 
     fn blocks_within(&self, bounds: &Aabb) -> Vec<[i32; 3]> {
@@ -684,6 +847,8 @@ pub struct OccupancySink {
     footprint: Option<Aabb>,
     pool: FxHashMap<String, Vec<Option<Geometry>>>,
     pending: Occupancy,
+    queued: Vec<QueuedRow>,
+    queued_triangles: usize,
     pending_rows: usize,
     pending_targets: bool,
     combined_objects: Vec<Object>,
@@ -692,6 +857,17 @@ pub struct OccupancySink {
     timing: OccupancyTiming,
     gpu: bool,
 }
+
+/// A group shape waiting for [`OccupancySink::rasterize_queued`].
+enum QueuedRow {
+    Shape(Instance, Geometry),
+    Box(Object),
+}
+
+/// Group shapes are rasterized in batches of this many, or of [`BATCH_TRIANGLES`], on the pool: a large interior's
+/// take most of its planning.
+const BATCH_ROWS: usize = 512;
+const BATCH_TRIANGLES: usize = 1 << 17;
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct OccupancyTiming {
@@ -711,6 +887,8 @@ impl OccupancySink {
             footprint,
             pool: FxHashMap::default(),
             pending: Occupancy::new(params, footprint),
+            queued: Vec::new(),
+            queued_triangles: 0,
             pending_rows: 0,
             pending_targets: false,
             combined_objects: Vec::new(),
@@ -735,14 +913,49 @@ impl OccupancySink {
         occupancy
     }
 
+    fn empty_occupancy(&self) -> Occupancy {
+        let mut occupancy = Occupancy::new(&self.params, self.footprint);
+        if self.gpu {
+            occupancy.use_gpu();
+        }
+        occupancy
+    }
+
     fn take_pending(&mut self) -> Occupancy {
+        self.rasterize_queued();
         self.pending_rows = 0;
         self.pending_targets = false;
-        let mut next = Occupancy::new(&self.params, self.footprint);
-        if self.gpu {
-            next.use_gpu();
-        }
+        let next = self.empty_occupancy();
         std::mem::replace(&mut self.pending, next)
+    }
+
+    fn queue(&mut self, row: QueuedRow, triangles: usize) {
+        self.queued.push(row);
+        self.queued_triangles += triangles;
+        if self.queued.len() >= BATCH_ROWS || self.queued_triangles >= BATCH_TRIANGLES {
+            self.rasterize_queued();
+        }
+    }
+
+    fn rasterize_queued(&mut self) {
+        self.queued_triangles = 0;
+        let mut rows = std::mem::take(&mut self.queued);
+        let parts: Vec<Occupancy> = rows
+            .par_chunks_mut(8)
+            .map(|rows| {
+                let mut part = self.empty_occupancy();
+                for row in rows {
+                    match row {
+                        QueuedRow::Shape(instance, geometry) => part.add_instance(instance, &std::mem::take(geometry)),
+                        QueuedRow::Box(object) => part.objects.push(object.clone()),
+                    }
+                }
+                part
+            })
+            .collect();
+        for part in parts {
+            self.pending.append(part);
+        }
     }
 }
 
@@ -789,7 +1002,8 @@ impl SceneSink for OccupancySink {
         self.timing.instances += 1;
         self.timing.triangles_submitted += geometry.triangles.len();
         let instance = instance(self.pending_rows as u32, 0, transform, flags, &geometry);
-        self.pending.add_instance(&instance, &geometry);
+        let triangles = geometry.triangles.len();
+        self.queue(QueuedRow::Shape(instance, geometry), triangles);
         self.pending_rows += 1;
         self.pending_targets |= flags & INSTANCE_TARGET != 0;
         self.timing.combined_seconds += started.elapsed().as_secs_f64();
@@ -798,7 +1012,8 @@ impl SceneSink for OccupancySink {
     fn commit_combined(&mut self, occluders_only: bool, object_id: &dyn Fn(usize) -> u32) {
         let started = Instant::now();
         let targets = self.pending_targets;
-        let pending = self.take_pending();
+        let mut pending = self.take_pending();
+        pending.flush_targets();
         if !occluders_only {
             self.has_target |= targets;
             self.combined_objects.extend(
@@ -811,6 +1026,7 @@ impl SceneSink for OccupancySink {
     }
 
     fn discard_combined(&mut self) {
+        self.queued.clear();
         self.take_pending();
     }
 
@@ -831,14 +1047,16 @@ impl ShapeBoxSink for OccupancySink {
     /// [`SceneSink::combined`] of a row that cannot occlude: only a target
     /// leaves anything behind, its box under the row index.
     fn combined_box(&mut self, shape: &ShapeBox, flags: u32) {
-        debug_assert_eq!(flags & !INSTANCE_TARGET, 0, "a box cannot occlude");
+        debug_assert_eq!(flags & !(INSTANCE_TARGET | INSTANCE_UNLISTED), 0, "a box cannot occlude");
         let started = Instant::now();
         self.timing.instances += 1;
         self.timing.triangles_submitted += shape.triangles as usize;
         if flags & INSTANCE_TARGET != 0
             && let Some(bounds) = shape.bounds
         {
-            self.pending.objects.push(Object { user_id: self.pending_rows as u32, bounds, max_distance: shape.max_distance, surface: None, tome_box: None });
+            let surface = (flags & INSTANCE_UNLISTED != 0).then(Arc::default);
+            let object = Object { user_id: self.pending_rows as u32, bounds, max_distance: shape.max_distance, surface, tome_box: None };
+            self.queue(QueuedRow::Box(object), 0);
         }
         self.pending_rows += 1;
         self.pending_targets |= flags & INSTANCE_TARGET != 0;
@@ -1863,7 +2081,32 @@ fn voxel_leaf(bounds: Aabb, volume: &Aabb, grid: Grid, count: u32, objects: &[Ob
 fn surface_reaches(surface: &[[i32; 3]], bounds: &Aabb, voxel: f32) -> bool {
     let lo: [i32; 3] = std::array::from_fn(|a| (bounds.min[a] / voxel).floor() as i32 - 1);
     let hi: [i32; 3] = std::array::from_fn(|a| (bounds.max[a] / voxel).ceil() as i32);
-    surface.iter().any(|v| (0..3).all(|a| (lo[a]..=hi[a]).contains(&v[a])))
+    surface_within(surface, lo, hi).next().is_some()
+}
+
+/// The voxels of a sorted `surface` in the box `lo..=hi`. A large object's surface reaches over many tiles, and
+/// each wants only its own part.
+fn surface_within(surface: &[[i32; 3]], lo: [i32; 3], hi: [i32; 3]) -> impl Iterator<Item = &[i32; 3]> {
+    let first = surface.partition_point(|v| v[0] < lo[0]);
+    let mut rest = &surface[first..];
+    std::iter::from_fn(move || {
+        loop {
+            let v = rest.first().filter(|v| v[0] <= hi[0])?;
+            let next = if v[1] < lo[1] || v[1] == lo[1] && v[2] < lo[2] {
+                [v[0], lo[1], lo[2]]
+            } else if v[1] > hi[1] {
+                [v[0] + 1, lo[1], lo[2]]
+            } else if v[2] < lo[2] {
+                [v[0], v[1], lo[2]]
+            } else if v[2] > hi[2] {
+                [v[0], v[1] + 1, lo[2]]
+            } else {
+                rest = &rest[1..];
+                return Some(v);
+            };
+            rest = &rest[rest.partition_point(|v| *v < next)..];
+        }
+    })
 }
 
 /// The cells each object is listed in, `(object index, cells)` in object
@@ -1878,28 +2121,29 @@ fn object_cells(grid: &Grid, count: u32, bounds: &Aabb, objects: &[Object], para
     for (index, object) in objects.iter().enumerate() {
         let reach = object.bounds.grown(params.list_margin);
         let Some((lo, hi)) = bounds.overlaps(&reach).then(|| grid.range(&reach)).flatten() else { continue };
-        let mut visit = |cell: u32| {
+        let mut visit = |cell: u32, hit: &mut Vec<u32>| {
             if cell != NO_CELL && !std::mem::replace(&mut seen[cell as usize], true) {
                 hit.push(cell);
             }
         };
         match object.surface.as_deref() {
             Some(surface) => {
-                for at in surface {
-                    let local: [i32; 3] = std::array::from_fn(|a| at[a] - base[a]);
-                    if (0..3).any(|a| local[a] < -1 || local[a] > grid.dims[a] as i32) {
-                        continue;
+                let past: [i32; 3] = std::array::from_fn(|a| base[a] + grid.dims[a] as i32);
+                for at in surface_within(surface, base.map(|b| b - 1), past) {
+                    if hit.len() == count as usize {
+                        break;
                     }
+                    let local: [i32; 3] = std::array::from_fn(|a| at[a] - base[a]);
                     for d in 0..27 {
                         let n = [local[0] + d % 3 - 1, local[1] + d / 3 % 3 - 1, local[2] + d / 9 - 1];
                         if (0..3).all(|a| n[a] >= 0 && (n[a] as usize) < grid.dims[a]) {
-                            visit(grid.cell_at(n[0] as usize, n[1] as usize, n[2] as usize));
+                            visit(grid.cell_at(n[0] as usize, n[1] as usize, n[2] as usize), &mut hit);
                         }
                     }
                 }
             }
             None => grid.scan(lo, hi, |cell, _| {
-                visit(cell);
+                visit(cell, &mut hit);
                 true
             }),
         }
@@ -1972,7 +2216,7 @@ fn block_at(corner: &Vec3, edge: f32) -> [i32; 3] {
 
 /// Splits `bounds` at tile-grid lines until each box holds no solid voxel or is small enough for [`region`]
 /// (or is one tile wide). Every split plane is a block plane, so each touched block goes to exactly one side.
-fn split_tiles(bounds: Aabb, blocks: Vec<[i32; 3]>, split: &Split) -> (KdNode, Vec<Leaf>) {
+fn split_tiles(bounds: Aabb, blocks: Vec<[i32; 3]>, depth: u32, split: &Split) -> (KdNode, Vec<Leaf>) {
     let params = split.params;
     if blocks.is_empty() {
         return split.leaf(empty_leaf(bounds, &split.occupancy.objects, params));
@@ -1980,7 +2224,11 @@ fn split_tiles(bounds: Aabb, blocks: Vec<[i32; 3]>, split: &Split) -> (KdNode, V
     let extent = |a: usize| bounds.max[a] - bounds.min[a];
     let longest = (0..3).max_by(|&a, &b| extent(a).total_cmp(&extent(b))).unwrap();
     let splittable = extent(longest) > params.tile_size + EPSILON;
-    let margin = splittable.then(|| empty_margin(&bounds, &blocks, split)).flatten();
+    // Cutting a margin off need not lower the levels its rest takes, so far-spread geometry in a huge box could nest
+    // margins past the slot path's depth.
+    let margin = (splittable && depth + 1 + split_levels(&bounds, params.tile_size) <= MAX_TILE_DEPTH)
+        .then(|| empty_margin(&bounds, &blocks, split))
+        .flatten();
     if margin.is_none() && (!splittable || extent(longest) <= params.max_voxel_tile + EPSILON) {
         return region(bounds, &blocks, split);
     }
@@ -1991,7 +2239,7 @@ fn split_tiles(bounds: Aabb, blocks: Vec<[i32; 3]>, split: &Split) -> (KdNode, V
     let cut = (plane / split.block_edge()).round() as i32;
     let (low_blocks, high_blocks): (Vec<[i32; 3]>, Vec<[i32; 3]>) = blocks.into_iter().partition(|b| b[axis] < cut);
     let ((low_tree, mut leaves), (mut high_tree, high)) =
-        rayon::join(|| split_tiles(low, low_blocks, split), || split_tiles(high, high_blocks, split));
+        rayon::join(|| split_tiles(low, low_blocks, depth + 1, split), || split_tiles(high, high_blocks, depth + 1, split));
     offset_leaves(&mut high_tree, leaves.len() as u32);
     leaves.extend(high);
     let tree = KdNode::Split { axis: axis as u8, value: plane, low: Box::new(low_tree), high: Box::new(high_tree) };
@@ -2032,6 +2280,13 @@ fn split_plane(bounds: &Aabb, axis: usize, size: f32) -> f32 {
     let tiles = ((bounds.max[axis] - bounds.min[axis]) / size - EPSILON).ceil() as u32;
     let below = if tiles.is_power_of_two() { tiles / 2 } else { 1 << tiles.ilog2() };
     bounds.min[axis] + below as f32 * size
+}
+
+/// The most levels [`split_plane`] takes to cut `bounds` down to single tiles.
+fn split_levels(bounds: &Aabb, size: f32) -> u32 {
+    (0..3)
+        .map(|a| (((bounds.max[a] - bounds.min[a]) / size - EPSILON).ceil() as u32).next_power_of_two().ilog2())
+        .sum()
 }
 
 fn spans_power_of_two_voxels(extent: f32, voxel: f32) -> bool {
@@ -3187,7 +3442,7 @@ pub fn solve_occupancy_profiled(mut occupancy: Occupancy, volume: Aabb, params: 
     };
     let blocks = occupancy.blocks_within(&volume);
     let split = Split { occupancy: &occupancy, volume, params, work: Mutex::default() };
-    let (top, leaves) = split_tiles(volume, blocks, &split);
+    let (top, leaves) = split_tiles(volume, blocks, 0, &split);
     timing.tiles = leaves.len();
     let started = Instant::now();
     let mut tiles = Vec::with_capacity(leaves.len());
@@ -3308,7 +3563,8 @@ pub fn solve_occupancy_profiled(mut occupancy: Occupancy, volume: Aabb, params: 
             cell.portals.sort_by_key(|p| (p.face, p.target));
         }
     });
-    for (object, _) in listed.iter().enumerate().filter(|(_, l)| !**l) {
+    let shadow_only = |object: usize| occupancy.objects[object].surface.as_deref().is_some_and(<[_]>::is_empty);
+    for object in (0..listed.len()).filter(|&o| !listed[o] && !shadow_only(o)) {
         for tile in &mut tiles {
             for cell in &mut tile.cells {
                 cell.objects.push(object as u32);
@@ -3554,6 +3810,59 @@ mod tests {
             assert!(expected.0.len() > 200_000, "{}", expected.0.len());
             assert!(expected == actual, "GPU voxels differ: {} vs {}", expected.0.len(), actual.0.len());
         }
+    }
+
+    #[test]
+    fn a_tile_finds_its_part_of_a_surface() {
+        let surface: Vec<[i32; 3]> =
+            (-6..6).flat_map(|x| (-6..6).flat_map(move |y| (-6..6).map(move |z| [x, y, z]))).filter(|v: &[i32; 3]| (v[0] * 5 + v[1] * 3 + v[2]).rem_euclid(4) != 1).collect();
+        for (lo, hi) in [([-2, -3, 1], [3, 1, 4]), ([-9; 3], [9; 3]), ([2, 5, -6], [2, 5, -6]), ([6; 3], [8; 3]), ([-9, 0, 0], [-7, 1, 1])] {
+            let expected: Vec<_> = surface.iter().filter(|v| (0..3).all(|a| (lo[a]..=hi[a]).contains(&v[a]))).collect();
+            assert_eq!(surface_within(&surface, lo, hi).collect::<Vec<_>>(), expected, "{lo:?} {hi:?}");
+        }
+    }
+
+    #[test]
+    fn gpu_target_surfaces_match_cpu() {
+        if !gpu::available() {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        }
+        let mut state = 9u32;
+        let mut unit = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+        };
+        let params = SolveParams::default();
+        let (mut cpu, mut gpu) = (Occupancy::new(&params, None), Occupancy::new(&params, None));
+        assert!(gpu.use_gpu());
+        for k in 0..40u32 {
+            let scale = [20.0, 300.0, 2000.0][k as usize % 3];
+            let centre: Vec3 = std::array::from_fn(|_| unit() * 6000.0);
+            let vertices = (0..600).map(|_| std::array::from_fn(|a| centre[a] + unit() * scale)).collect();
+            // The last vertex is too close to zero for the GPU, so one triangle stays on the CPU.
+            let geometry = Geometry { vertices, triangles: (0..200).map(|t| [t * 3, t * 3 + 1, t * 3 + 2]).collect() };
+            let mut instance = instance(k, 0, [INSTANCE_TARGET, INSTANCE_TARGET_OCCLUDER][k as usize % 2]);
+            instance.model_index = 0;
+            for occupancy in [&mut cpu, &mut gpu] {
+                if k % 10 == 9 {
+                    let mut part = Occupancy::on(occupancy.voxel, occupancy.block);
+                    if occupancy.gpu.is_some() {
+                        part.use_gpu();
+                    }
+                    part.add_instance(&instance, &geometry);
+                    occupancy.append(part);
+                } else {
+                    occupancy.add_instance(&instance, &geometry);
+                }
+            }
+        }
+        cpu.seal();
+        gpu.seal();
+        assert!(gpu.gpu_stats.triangles > 5_000 && !gpu.gpu_stats.failed, "{:?}", gpu.gpu_stats);
+        assert!(cpu.objects.iter().all(|o| o.surface.is_some()));
+        assert!(cpu.objects == gpu.objects, "surfaces differ");
+        assert!(cpu.voxels() == gpu.voxels(), "solid voxels differ");
     }
 
     #[test]
@@ -4416,6 +4725,10 @@ mod tests {
         assert!(model.objects[0].surface.is_none());
         assert!(listed(&model, [400.0, 256.0, 256.0]));
         assert!(listed(&model, [100.0, 256.0, 256.0]));
+        // A shadow-only shape keeps its box in the tome, which the sun's query reads, and no cell shows it.
+        let model = solved(INSTANCE_TARGET | INSTANCE_UNLISTED);
+        assert_eq!(model.objects.iter().map(|o| o.user_id).collect::<Vec<_>>(), [0x1234]);
+        assert!(model.tiles.iter().flat_map(|t| &t.cells).all(|c| c.objects.is_empty()));
     }
 
     #[test]

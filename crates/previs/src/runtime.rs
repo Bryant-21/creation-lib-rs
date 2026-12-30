@@ -15,6 +15,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::assets::{AssetResolver, file_stamp, mesh_path};
+use crate::eligibility::Eligibility;
 use crate::error::{PrevisError, Result};
 use crate::f32ops::{Transform, Vec3, euler_rotation};
 use crate::plugin::LoadOrder;
@@ -268,8 +269,11 @@ impl Runtime {
         let Some(xcri) = cell_xcri(plugin, form_id)? else {
             return Err(PrevisError::unsupported(format!("CELL {form_id:08X} of {} has no XCRI", plugin.name)));
         };
-        let context = Context { load_order: &order, assets: &self.assets, models: &self.models, policy: ReferencePolicy::default(), small_model_cull: true };
-        stream_combined(&context, plugin, form_id, &xcri, sink, bounds)
+        let context = Context { load_order: &order, assets: &self.assets, models: &self.models, eligibility: &Eligibility::default(), policy: ReferencePolicy::default(), small_model_cull: true };
+        match stream_combined(&context, plugin, form_id, &xcri, sink, bounds)? {
+            0 => Err(crate::combined::no_combined_geometry()),
+            rows => Ok(rows),
+        }
     }
 
     /// CK's camera for an interior CELL: its navmeshes' seeds and region. Every plugin's navmeshes count, since the
@@ -294,7 +298,7 @@ impl Runtime {
         let Ok(order) = self.load_order(&door.winner) else { return false };
         let plugin = order.target();
         let Some(form_id) = plugin.raw_for(&door.owner, door.object_id) else { return false };
-        let context = Context { load_order: &order, assets: &self.assets, models: &self.models, policy: ReferencePolicy::default(), small_model_cull: true };
+        let context = Context { load_order: &order, assets: &self.assets, models: &self.models, eligibility: &Eligibility::default(), policy: ReferencePolicy::default(), small_model_cull: true };
         gate_candidate(&context, plugin, form_id).is_some()
     }
 

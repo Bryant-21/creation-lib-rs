@@ -10,8 +10,9 @@ use super::source::SkinTransform;
 use super::{source_vec3, value_array, value_ref, value_u64};
 use crate::model::{NifBlock, NifFile, NifValue, value_f64};
 
-/// FO4's skin buffer holds 180 bones; a shape with more writes past its end when it is drawn and can crash the game.
-const MAX_BONES: usize = 180;
+/// FO4's skin buffer holds 180 bones and a shape with more writes past its end when it is drawn. With exactly 180, last
+/// frame's bones ask for a constant buffer size the game never creates, so one less is the most that draws.
+const MAX_BONES: usize = 179;
 /// A vertex that never moves further than this (game units) keeps its skin as it is.
 const STILL: f32 = 0.01;
 

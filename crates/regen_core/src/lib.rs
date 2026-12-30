@@ -11,6 +11,7 @@ mod error;
 mod event;
 mod graph;
 mod id;
+mod wine;
 
 pub use error::{BoxError, GraphError, StageError, StageErrorKind};
 pub use event::{StageEvent, StageStatus};

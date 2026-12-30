@@ -11,7 +11,7 @@
 
 use rustc_hash::FxHashMap;
 
-use crate::error::{PrevisError, Result};
+use crate::error::Result;
 use crate::f32ops::{Transform, Vec3};
 use crate::plugin::{Plugin, RecordRef, read_f32, read_u32};
 use crate::records::{self, RECORD_FLAG_DELETED};
@@ -103,11 +103,8 @@ impl RoomModel {
             let placement = records::placement(subrecords.first(b"DATA"), subrecords.first(b"XSCL").and_then(|d| read_f32(d, 0)));
             let bounds = subrecords.first(b"XMBO").or_else(|| subrecords.first(b"XPRM"));
             let Some(extents) = bounds.and_then(|d| Some([read_f32(d, 0)?, read_f32(d, 4)?, read_f32(d, 8)?])) else {
-                // Retail keys nothing to its one boundless portal (Fallout4.esm 00162A3D).
-                if object_id == PORTAL_MARKER {
-                    continue;
-                }
-                return Err(PrevisError::unsupported(format!("room marker {:08X} has no bounds", child.form_id)));
+                // Nothing can stand in it. Retail keys nothing to its one boundless portal (Fallout4.esm 00162A3D).
+                continue;
             };
             let volume = Volume { placement, extents: extents.map(|e| e * placement.scale) };
             match object_id {

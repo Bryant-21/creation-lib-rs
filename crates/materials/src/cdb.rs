@@ -6,6 +6,9 @@ use crate::bsrefl::{Chunk, Stream, chunk_type};
 use crate::error::Result;
 use crate::string_table::STRING_TABLE;
 
+/// [`ResourceId::ext`] of a `.mat` file.
+pub(crate) const MAT_EXT: u32 = 0x0074_616D;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub struct ResourceId {
     pub dir: u32,

@@ -71,13 +71,23 @@ pub fn metal_stats_from_pixels(rgba: &[f32]) -> MetalStats {
     }
 }
 
-/// Reads the first mip no larger than 256 px, decoded to linear F0.
 pub fn read_metal_stats(reflectivity_dds: &Path) -> Option<MetalStats> {
-    let bytes = source_vfs::read(reflectivity_dds).ok()?;
+    Some(metal_stats_from_pixels(&read_rgba(reflectivity_dds, 256)?))
+}
+
+/// Whether a FO76 `_l` lets any light through: emission is masked by its alpha.
+pub fn lighting_mask_has_light(lighting_dds: &Path) -> Option<bool> {
+    // The threshold the glow map is dropped at (`is_black_glow` in the conversion crate).
+    Some(read_rgba(lighting_dds, usize::MAX)?.chunks_exact(4).any(|px| px[3] >= 0.5 / 255.0))
+}
+
+/// The first mip no larger than `max_edge`, decoded to linear RGBA.
+fn read_rgba(dds: &Path, max_edge: usize) -> Option<Vec<f32>> {
+    let bytes = source_vfs::read(dds).ok()?;
     let mut metadata = TexMetadata::default();
     let image = ScratchImage::load_dds(&bytes, DDS_FLAGS_NONE, Some(&mut metadata), None).ok()?;
     let mip = (0..metadata.mip_levels)
-        .find(|&m| (metadata.width >> m).max(1) <= 256 && (metadata.height >> m).max(1) <= 256)
+        .find(|&m| (metadata.width >> m).max(1) <= max_edge && (metadata.height >> m).max(1) <= max_edge)
         .unwrap_or(metadata.mip_levels.saturating_sub(1));
     let level = image.image(mip, 0, 0)?;
     // DirectXTex's Convert rejects a same-format conversion, so RGBA8 is read as it is.
@@ -104,7 +114,7 @@ pub fn read_metal_stats(reflectivity_dds: &Path) -> Option<MetalStats> {
             px[2] = px[0];
         }
     }
-    Some(metal_stats_from_pixels(&rgba))
+    Some(rgba)
 }
 
 fn quantised_name(tint: [f32; 3]) -> [u8; 3] {

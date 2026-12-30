@@ -36,7 +36,7 @@ pub(crate) const NON_OCCLUDER_GROUP_BIT: u32 = 0x8000_0000;
 /// Outside, CK also splits off references whose bound radius is under 100:
 /// every CK group of the 25 Appalachia and seven retail CELLs with bit
 /// 30 has radii up to 99.5, every one without it radii from 101.1.
-const SMALL_GROUP_BIT: u32 = 0x4000_0000;
+pub(crate) const SMALL_GROUP_BIT: u32 = 0x4000_0000;
 const SMALL_RADIUS: f32 = 100.0;
 /// CK's surface for a LAND without heights (as in previs scenes).
 const FLAT_LAND_HEIGHT: f32 = -2048.0;
@@ -48,9 +48,15 @@ const STAT_FIELDS: [&[u8; 4]; 12] =
 const SCOL_FIELDS: [&[u8; 4]; 9] = [b"EDID", b"OBND", b"PTRN", b"FULL", b"MODL", b"MODT", b"FLTR", b"ONAM", b"DATA"];
 /// Reference fields that never block combining: retail CK combines tens of
 /// thousands of references carrying layer and reference-group data, and CK
-/// 1.11.240 combined every reference carrying `XALP`, `XACT`, `ONAM` or `XRGD`.
-const COMBINABLE_REFERENCE_FIELDS: [&[u8; 4]; 10] =
-    [b"EDID", b"NAME", b"DATA", b"XSCL", b"XLYR", b"XRFG", b"XALP", b"XACT", b"ONAM", b"XRGD"];
+/// 1.11.240 combined every reference carrying `XALP`, `XACT`, `ONAM` or `XRGD`. It also combined statics with an owner
+/// (`XOWN`, `XRNK`, `XMBR`), an encounter zone (`XEZN`), activate parents (`XAPD`) or patrol data (`XPRD`), none of
+/// which a static uses. Nothing reads the reflected water (`XPWR`), and `XLKT` only describes links, which
+/// `reference_block` judges by themselves. The engine keeps `XLRL` in a table beside the reference, which its predicate
+/// never reads.
+const COMBINABLE_REFERENCE_FIELDS: [&[u8; 4]; 20] = [
+    b"EDID", b"NAME", b"DATA", b"XSCL", b"XLYR", b"XRFG", b"XALP", b"XACT", b"ONAM", b"XRGD", b"XOWN", b"XRNK", b"XMBR",
+    b"XEZN", b"XAPD", b"XAPR", b"XPRD", b"XPWR", b"XLKT", b"XLRL",
+];
 const SCOL_PLACEMENT_SIZE: usize = 28;
 /// In a CELL with room markers, CK sets bit 30 on the spatial key of a
 /// reference attached to no room, portal or multibound node.
@@ -326,6 +332,9 @@ fn reference_gate(context: &Context, plugin: &Plugin, child: &RecordRef) -> Resu
     }
     if context.eligibility.linked.contains(&child.form_id) {
         return Ok(Err("linked to/from".into()));
+    }
+    if context.eligibility.scripted.contains(&child.form_id) {
+        return Ok(Err("named by a script".into()));
     }
     let subrecords = plugin.subrecords_at(child)?;
     if let Some(reason) = reference_block(&subrecords, |raw| context.eligibility.is_lod_link(Some(raw))) {
@@ -606,9 +615,6 @@ fn gather(context: &Context, cell_form_id: u32) -> Result<Gathered> {
     // CK walks the CELL's loaded reference array; persistent children are assumed to load before temporary ones.
     let children = || placed_persistent.iter().chain(&topology.persistent).chain(&topology.temporary);
     let rooms = RoomModel::read(plugin, children())?;
-    if rooms.is_some() && !matches!(space, KeySpace::Interior) {
-        return Err(PrevisError::unsupported("room/multibound grouping outside interiors is not reproduced"));
-    }
 
     let mut sources = Vec::new();
     let mut prepared: Vec<PreparedBase> = Vec::new();
@@ -666,7 +672,13 @@ fn gather(context: &Context, cell_form_id: u32) -> Result<Gathered> {
         }
         let (center, radius) = placed_bound(prepared[base].bound.rows(), &transform)?;
         let non_occluder = prepared[base].non_occluder;
-        let mesh_id = match rooms.as_ref().map(|r| r.attach(center, radius)) {
+        let attachment = rooms.as_ref().map(|r| r.attach(center, radius));
+        // Outside, how a room's own statics are grouped is not verified; those around it merge as anywhere else.
+        if !matches!(space, KeySpace::Interior) && !matches!(attachment, None | Some(Attachment::Spatial)) {
+            excluded.push(ExcludedReference { form_id: child.form_id, reason: "stands in an outdoor room".into() });
+            continue;
+        }
+        let mesh_id = match attachment {
             Some(Attachment::Marker(marker)) => marker | if non_occluder { NON_OCCLUDER_GROUP_BIT } else { 0 },
             Some(Attachment::AlwaysRender) => group_key(center, radius, non_occluder, space) | ALWAYS_RENDER_GROUP_BIT,
             _ => group_key(center, radius, non_occluder, space),
@@ -863,6 +875,27 @@ pub(crate) mod tests {
         let path = dir.join("Test.esp");
         std::fs::write(&path, bytes).unwrap();
         Plugin::open(&path).unwrap()
+    }
+
+    #[test]
+    fn a_location_note_leaves_a_reference_combinable_and_a_location_ref_type_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let placed = |form_id, extra: Vec<u8>| record(b"REFR", form_id, 0, &[field(b"NAME", &0x800u32.to_le_bytes()), field(b"DATA", &[0; 24]), extra].concat());
+        let references = [placed(0xA01, field(b"XLRL", &0x700u32.to_le_bytes())), placed(0xA02, field(b"XLRT", &0x701u32.to_le_bytes()))].concat();
+        let path = dir.path().join("Test.esp");
+        std::fs::write(&path, [record(b"TES4", 0, 0, &field(b"HEDR", &[0; 12])), group(u32::from_le_bytes(*b"REFR"), 0, &references)].concat()).unwrap();
+        let load_order = LoadOrder::open(&path, &[]).unwrap();
+        let context = Context {
+            load_order: &load_order,
+            assets: &AssetResolver::new(Vec::new(), &[]).unwrap(),
+            sources: &SourceCache::default(),
+            eligibility: &Eligibility::build(&crate::eligibility::TargetSpace::new(&load_order)),
+            exterior_persistent: &FxHashMap::default(),
+        };
+        let plugin = load_order.target();
+        let gate = |id| reference_gate(&context, plugin, &plugin.record(id).unwrap()).unwrap().map(|(base, _)| base);
+        assert_eq!(gate(0xA01), Ok(0x800));
+        assert_eq!(gate(0xA02), Err("loc ref type".into()));
     }
 
     /// Persistent REFRs live in the world's persistent CELL; each belongs to

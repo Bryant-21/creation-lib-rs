@@ -220,15 +220,22 @@ impl Chunk<'_> {
 
     // Faster Archives' frames: independent 64 KiB blocks, no checksums.
     fn compress_into_lz4_frame(&self, out: &mut Vec<u8>) -> Result<()> {
-        let prefs = lzzzz::lz4f::PreferencesBuilder::new()
-            .block_size(lzzzz::lz4f::BlockSize::Max64KB)
-            .block_mode(lzzzz::lz4f::BlockMode::Independent)
-            .build();
-        let start = out.len();
-        lzzzz::lz4f::compress_to_vec(self.as_bytes(), out, &prefs).map_err(|err| {
-            out.truncate(start);
-            std::io::Error::new(std::io::ErrorKind::InvalidData, err.to_string())
-        })?;
+        out.extend_from_slice(&LZ4_FRAME_HEADER);
+        for block in self.as_bytes().chunks(LZ4_BLOCK_LEN) {
+            let size_at = out.len();
+            out.extend_from_slice(&[0; 4]);
+            let packed = lzzzz::lz4_hc::compress_to_vec(block, out, lzzzz::lz4_hc::CLEVEL_DEFAULT)
+                .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err.to_string()))?;
+            let size = if packed < block.len() && packed <= LZ4_MAX_PACKED_BLOCK_LEN {
+                packed as u32
+            } else {
+                out.truncate(size_at + 4);
+                out.extend_from_slice(block);
+                block.len() as u32 | LZ4_STORED_BLOCK
+            };
+            out[size_at..size_at + 4].copy_from_slice(&size.to_le_bytes());
+        }
+        out.extend_from_slice(&[0; 4]);
         Ok(())
     }
 
@@ -278,6 +285,13 @@ impl Chunk<'_> {
 }
 
 const LZ4_FRAME_MAGIC: [u8; 4] = [0x04, 0x22, 0x4D, 0x18];
+/// Magic, version 01 with independent blocks and nothing optional, 64 KiB blocks, header checksum.
+const LZ4_FRAME_HEADER: [u8; 7] = [0x04, 0x22, 0x4D, 0x18, 0x60, 0x40, 0x82];
+const LZ4_BLOCK_LEN: usize = 64 * 1024;
+const LZ4_STORED_BLOCK: u32 = 1 << 31;
+/// Fallout 4 reads 64 KiB of a packed file at a time and ends the file at the first read that decodes to nothing, so the
+/// first block has to fit into one read together with the frame header and its own size.
+const LZ4_MAX_PACKED_BLOCK_LEN: usize = LZ4_BLOCK_LEN - LZ4_FRAME_HEADER.len() - 4;
 
 #[cfg(test)]
 mod tests {
@@ -306,4 +320,39 @@ mod tests {
         assert_eq!(compressed.decompress(&options).unwrap().as_bytes(), payload.as_slice());
     }
 
+    #[test]
+    fn lz4_frame_blocks_fit_one_read_of_the_game() {
+        // Random bytes with a short run: LZ4 saves only a few bytes on each block, which lands above the limit.
+        let mut state = 1u32;
+        let mut payload: Vec<u8> = (0..4 * super::LZ4_BLOCK_LEN + 777)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (state >> 24) as u8
+            })
+            .collect();
+        for (index, block) in payload.chunks_mut(super::LZ4_BLOCK_LEN).enumerate() {
+            block[100..100 + 262 + index * 8].fill(7);
+        }
+        let options = CompressionOptions::builder().compression_format(CompressionFormat::LZ4Frame).build();
+        let compressed = Chunk::from_decompressed(payload.as_slice()).compress(&options).unwrap();
+        let bytes = compressed.as_bytes();
+        let (mut at, mut stored, mut packed) = (7, 0, 0);
+        loop {
+            let word = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+            if word == 0 {
+                break;
+            }
+            let len = (word & !super::LZ4_STORED_BLOCK) as usize;
+            if word & super::LZ4_STORED_BLOCK != 0 {
+                stored += 1;
+            } else {
+                packed += 1;
+                assert!(len <= 65_525, "{len}");
+            }
+            at += 4 + len;
+        }
+        assert_eq!(at + 4, bytes.len());
+        assert!(stored > 0 && packed > 0, "stored {stored}, packed {packed}");
+        assert_eq!(compressed.decompress(&options).unwrap().as_bytes(), payload.as_slice());
+    }
 }

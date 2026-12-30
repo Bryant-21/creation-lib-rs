@@ -262,6 +262,11 @@ pub fn build_plugin(
     if !source_vfs::is_file(&output) {
         return Err(EspError::runtime(format!("Build completed but output file was not created: {}", output.display())));
     }
+    if let Some(data_folder) = data_folder.filter(|_| game == "fo4") {
+        for warning in crate::master_dates::keep_master_dates(output, data_folder)? {
+            report(&mut on_progress, &warning);
+        }
+    }
     Ok(output.to_path_buf())
 }
 

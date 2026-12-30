@@ -18,6 +18,7 @@ pub mod detect;
 pub mod eligibility;
 mod embed;
 pub mod error;
+mod exterior_draws;
 pub mod f32ops;
 pub mod generation;
 pub mod gpu;

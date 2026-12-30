@@ -3769,20 +3769,26 @@ fn lower_call(
     {
         return lower_expr(arg, ctx, declared_vars);
     }
-    // GetIsID compares the subject's base object: an object reference subject (an item script's Self, a ref variable)
-    // reads it with GetBaseObject. Actor and other subjects keep the function map's template.
+    // GetIsID compares the subject's base object, and a reference never equals its base in Papyrus: a reference reads
+    // it with GetBaseObject, an actor with GetActorBase. Other subjects keep the function map's template.
     if call.name.eq_ignore_ascii_case("getisid") && call.args.len() == 1 {
-        let reference = match &call.receiver {
-            Some(receiver) => infer_static_kind(receiver, ctx, declared_vars) == StaticKind::Record("object_reference".into()),
-            None => ctx.target.base_class == ScriptTarget::ObjectReference,
+        let kind = match &call.receiver {
+            Some(receiver) => infer_static_kind(receiver, ctx, declared_vars),
+            None if matches!(ctx.target.base_class, ScriptTarget::ObjectReference | ScriptTarget::Actor) => static_kind_for_target(ctx.target.base_class),
+            None => StaticKind::Unknown,
         };
-        if reference {
+        let getter = match &kind {
+            StaticKind::Record(kind) if kind == "object_reference" => Some("GetBaseObject"),
+            StaticKind::Record(kind) if kind == "actor" => Some("GetActorBase"),
+            _ => None,
+        };
+        if let Some(getter) = getter {
             let subject = match &call.receiver {
                 Some(receiver) => lower_expr(receiver, ctx, declared_vars)?,
                 None => "Self".into(),
             };
             let base = lower_typed_arg(&call.args[0], "formkey", ctx, declared_vars, &call.name)?;
-            return Ok(format!("({subject}.GetBaseObject() == {base})"));
+            return Ok(format!("({subject}.{getter}() == {base})"));
         }
     }
     // A quest's escort is FO4's plain teammate, not the hired companion the function map's SetPlayerTeammate makes,

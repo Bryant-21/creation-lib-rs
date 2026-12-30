@@ -1120,6 +1120,26 @@ pub fn load_string_tables_native(
     Ok(values.into_iter().collect())
 }
 
+/// Every localized string of a plugin in one language, from its loose `Strings` folder or else the archives beside it.
+pub fn localized_strings(plugin: &Path, language: &str) -> HashMap<u32, String> {
+    let (Some(name), Some(stem)) = (plugin.file_name().and_then(|n| n.to_str()), plugin.file_stem().and_then(|s| s.to_str())) else {
+        return HashMap::new();
+    };
+    let loose = load_string_tables(name, &plugin.with_file_name("Strings"), Some(language));
+    if !loose.is_empty() {
+        return loose;
+    }
+    let mut strings = HashMap::new();
+    for archive in sibling_string_archives(plugin) {
+        for (_, _, values) in load_string_tables_from_archive(&archive, stem, Some(language)) {
+            for (id, text) in values {
+                strings.entry(id).or_insert(text);
+            }
+        }
+    }
+    strings
+}
+
 pub fn load_all_string_tables_native(
     plugin_name: &str,
     strings_dir: Option<&str>,

@@ -23,6 +23,9 @@ pub const INSTANCE_GATE: u32 = 0x10;
 /// A target whose drawn geometry is not where its vertices are (a billboard turns to the camera): it is listed in
 /// every cell near its box, not only beside its surface. CK sets this bit on models that animate in place (`0x24`).
 pub const INSTANCE_BOX_LISTED: u32 = 0x20;
+/// A target no cell lists. The game's sun shadow query tests the box of every target, listed or not, so this shape can
+/// still cast one.
+pub const INSTANCE_UNLISTED: u32 = 0x40;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Geometry {
@@ -667,7 +670,7 @@ pub struct ShapeBox {
 
 pub trait ShapeBoxSink {
     /// [`SceneSink::combined`] of a row given by its box, with role `flags`:
-    /// [`INSTANCE_TARGET`] or none.
+    /// [`INSTANCE_TARGET`], also with [`INSTANCE_UNLISTED`], or none.
     fn combined_box(&mut self, shape: &ShapeBox, flags: u32);
 }
 

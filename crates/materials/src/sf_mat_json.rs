@@ -9,7 +9,7 @@ use std::io;
 
 use serde_json::{Map, Value, json};
 
-use crate::cdb::{CdbPayload, ClassDefPayload, ResourceId, parse_cdb, resource_id_from_path};
+use crate::cdb::{CdbPayload, ClassDefPayload, MAT_EXT, ResourceId, parse_cdb, resource_id_from_path};
 use crate::ce2::{
     ComponentResolver, Components, LOCAL_ID_MASK, ObjectIndex, ST_BSCOMPONENTDB2_ID, ST_LIST, ST_MAP, ST_UNKNOWN,
     default_texture_replacement,
@@ -40,6 +40,59 @@ const TEXTURE_SLOTS: &[(&str, u32)] = &[
     ("Emissive", 7),
 ];
 
+/// One database out of the base game's and each DLC/Creation's, with the root object of every material file.
+pub(crate) fn merge_cdbs(cdbs: Vec<CdbPayload>) -> Result<(CdbPayload, HashMap<ResourceId, u32>)> {
+    let count = cdbs.len();
+    let mut merged = CdbPayload { class_defs: Vec::new(), objects: Vec::new(), component_info: Vec::new() };
+    let mut roots: HashMap<ResourceId, u32> = HashMap::new();
+    for (n, cdb) in cdbs.into_iter().enumerate() {
+        let space = u32::try_from(n).ok().filter(|n| *n < 1 << 9).map(|n| n << 23).ok_or_else(|| too_many(count))?;
+        for def in cdb.class_defs {
+            match merged.class_defs.iter().find(|known| known.class_name == def.class_name) {
+                None => merged.class_defs.push(def),
+                Some(known) if same_layout(known, &def) => {}
+                Some(_) => {
+                    return Err(MaterialError::invalid(format!("CDB {n} lays out {} differently", def.class_name)));
+                }
+            }
+        }
+        // An object an earlier CDB already holds is not loaded again; links to it go to the earlier one.
+        let local: HashMap<u32, Option<u32>> =
+            cdb.objects.iter().map(|o| (o.db_id, roots.get(&o.persistent_id).copied())).collect();
+        // A material file's root is the persistent object whose id is the hash of its path.
+        let own_roots: HashMap<ResourceId, u32> = cdb
+            .objects
+            .iter()
+            .filter(|o| o.persistent_id.ext == MAT_EXT && o.parent_db_id.is_none() && o.has_data)
+            .map(|o| (o.persistent_id, o.db_id | space))
+            .collect();
+        for mut object in cdb.objects {
+            if roots.contains_key(&object.persistent_id) {
+                continue;
+            }
+            if object.db_id & !LOCAL_ID_MASK != 0 {
+                return Err(MaterialError::invalid(format!("CDB {n}: object id {:#x} out of range", object.db_id)));
+            }
+            object.db_id |= space;
+            object.parent_db_id = object.parent_db_id.map(|id| id | space);
+            object.base_object_db_id = if let Some(earlier) = local.get(&object.base_object_db_id) {
+                earlier.unwrap_or(object.base_object_db_id | space)
+            } else if object.has_data
+                && let Some(parent) = object.parent_resource
+            {
+                roots.get(&parent).or_else(|| own_roots.get(&parent)).copied().unwrap_or(0)
+            } else {
+                0
+            };
+            merged.objects.push(object);
+        }
+        for (id, root) in own_roots {
+            roots.entry(id).or_insert(root);
+        }
+    }
+    Ok((merged, roots))
+}
+
 pub struct MatJsonSource {
     cdb: CdbPayload,
     index: ObjectIndex,
@@ -58,56 +111,9 @@ impl MatJsonSource {
     }
 
     fn from_payloads(cdbs: Vec<CdbPayload>) -> Result<Self> {
-        let count = cdbs.len();
-        let mut merged = CdbPayload { class_defs: Vec::new(), objects: Vec::new(), component_info: Vec::new() };
-        let mut roots: HashMap<ResourceId, u32> = HashMap::new();
-        for (n, cdb) in cdbs.into_iter().enumerate() {
-            let space = u32::try_from(n).ok().filter(|n| *n < 1 << 9).map(|n| n << 23).ok_or_else(|| too_many(count))?;
-            for def in cdb.class_defs {
-                match merged.class_defs.iter().find(|known| known.class_name == def.class_name) {
-                    None => merged.class_defs.push(def),
-                    Some(known) if same_layout(known, &def) => {}
-                    Some(_) => {
-                        return Err(MaterialError::invalid(format!("CDB {n} lays out {} differently", def.class_name)));
-                    }
-                }
-            }
-            // An object an earlier CDB already holds is not loaded again; links to it go to the earlier one.
-            let local: HashMap<u32, Option<u32>> =
-                cdb.objects.iter().map(|o| (o.db_id, roots.get(&o.persistent_id).copied())).collect();
-            // A material file's root is the persistent object whose id is the hash of its path.
-            let own_roots: HashMap<ResourceId, u32> = cdb
-                .objects
-                .iter()
-                .filter(|o| o.persistent_id.ext == MAT_EXT && o.parent_db_id.is_none() && o.has_data)
-                .map(|o| (o.persistent_id, o.db_id | space))
-                .collect();
-            for mut object in cdb.objects {
-                if roots.contains_key(&object.persistent_id) {
-                    continue;
-                }
-                if object.db_id & !LOCAL_ID_MASK != 0 {
-                    return Err(MaterialError::invalid(format!("CDB {n}: object id {:#x} out of range", object.db_id)));
-                }
-                object.db_id |= space;
-                object.parent_db_id = object.parent_db_id.map(|id| id | space);
-                object.base_object_db_id = if let Some(earlier) = local.get(&object.base_object_db_id) {
-                    earlier.unwrap_or(object.base_object_db_id | space)
-                } else if object.has_data
-                    && let Some(parent) = object.parent_resource
-                {
-                    roots.get(&parent).or_else(|| own_roots.get(&parent)).copied().unwrap_or(0)
-                } else {
-                    0
-                };
-                merged.objects.push(object);
-            }
-            for (id, root) in own_roots {
-                roots.entry(id).or_insert(root);
-            }
-        }
-        let index = ObjectIndex::new(&merged);
-        Ok(Self { cdb: merged, index, roots })
+        let (cdb, roots) = merge_cdbs(cdbs)?;
+        let index = ObjectIndex::new(&cdb);
+        Ok(Self { cdb, index, roots })
     }
 
     pub fn material_count(&self) -> usize {
@@ -168,8 +174,6 @@ impl MatJsonSource {
         Some(format!("res:{:08X}:{:08X}:{:08X}", id.dir, id.file, id.ext))
     }
 }
-
-const MAT_EXT: u32 = 0x0074_616D;
 
 fn same_layout(a: &ClassDefPayload, b: &ClassDefPayload) -> bool {
     a.class_version == b.class_version

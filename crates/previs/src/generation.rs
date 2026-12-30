@@ -135,6 +135,10 @@ fn prepare_report(plugin: &Path, data_dir: &Path, report: PlanReport, report_pat
         timing_path: timing_path.to_path_buf(),
         ..GenerationSummary::default()
     };
+    for stamp in &report.stamps {
+        let unreadable = stamp.non_parity.iter().filter(|note| note.starts_with(crate::previs::MERGED_GEOMETRY_UNREADABLE));
+        summary.warnings.extend(unreadable.map(|note| format!("previs: {} {:?}: {note}", stamp.world, stamp.grid)));
+    }
     for skip in report.skipped {
         if skip.reason.starts_with("solve failed") {
             let cell = skip.cell.ok_or_else(|| PrevisError::invalid("solve failure without CELL"))?;
@@ -291,7 +295,7 @@ mod tests {
                 non_parity: vec!["diagnostic retained".into()],
                 solved: true,
             }],
-            stamps: vec![Stamp { root_cell: 2, world: "World".into(), grid: (0, 0), cells: vec![entry(2)] }],
+            stamps: vec![Stamp { root_cell: 2, world: "World".into(), grid: (0, 0), cells: vec![entry(2)], non_parity: vec![] }],
             skipped: vec![
                 Skip { world: None, grid: None, cell: Some(3), unsupported: false, reason: "solve failed: bad geometry".into() },
                 Skip { world: None, grid: None, cell: Some(4), unsupported: true, reason: "outside subset".into() },
@@ -383,6 +387,7 @@ mod tests {
             interiors: true,
             accept_reference_layer: false,
             small_model_cull: false,
+            outdoor_gates: false,
             solve_into: Some(fixture.0.join("data")),
             keep_scenes: false,
             interior_cdx_only: false,

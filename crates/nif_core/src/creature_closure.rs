@@ -674,7 +674,8 @@ fn copy_tree_contents(from: &Path, to: &Path) -> std::io::Result<()> {
             fs::create_dir(&target)?;
             copy_tree_contents(&entry.path(), &target)?;
         } else {
-            fs::copy(entry.path(), target)?;
+            fs::copy(entry.path(), target)
+                .map_err(|io| std::io::Error::new(io.kind(), format!("{}: {io}", entry.path().display())))?;
         }
     }
     Ok(())
@@ -960,10 +961,10 @@ fn stage_transaction(
     for artifact in artifacts.values() {
         let destination = output_root.join(native_relative(&artifact.target_relative));
         if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).map_err(|io| io_error("create artifact directory", io))?;
+            fs::create_dir_all(parent).map_err(|io| io_error(&format!("create artifact directory {}", parent.display()), io))?;
         }
         fs::write(&destination, &artifact.bytes)
-            .map_err(|io| io_error("write staged artifact", io))?;
+            .map_err(|io| io_error(&format!("write staged artifact {}", destination.display()), io))?;
     }
     validate_published_closure(&output_root, &artifacts)?;
 
@@ -2441,7 +2442,7 @@ fn validate_published_closure(
 ) -> Result<(), CreatureClosureError> {
     for (path, artifact) in artifacts {
         let staged = output_root.join(native_relative(path));
-        let bytes = source_vfs::read(&staged).map_err(|io| io_error("reread staged artifact", io))?;
+        let bytes = source_vfs::read(&staged).map_err(|io| io_error(&format!("reread staged artifact {}", staged.display()), io))?;
         if bytes != artifact.bytes {
             return Err(error(
                 CreatureTerminalKind::ValidationFailed,

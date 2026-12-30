@@ -69,6 +69,19 @@ fn sequence_name(tag: &str, open_close: bool) -> (String, bool) {
     }
 }
 
+/// In a stage graph the event `X` plays `XTransition` and stays on its end, the pose of clip `X`; `XNoTransition` jumps to
+/// that pose. Scripts name the events, so the sequences do too.
+fn name_stages_by_event(clips: &mut [Clip]) {
+    let names: Vec<String> = clips.iter().map(|clip| clip.name.to_ascii_lowercase()).collect();
+    for (clip, name) in clips.iter_mut().zip(&names) {
+        if let Some(stage) = name.strip_suffix("transition").filter(|stage| names.iter().any(|n| n == stage)) {
+            clip.name.truncate(stage.len());
+        } else if names.contains(&format!("{name}transition")) {
+            clip.name.push_str("NoTransition");
+        }
+    }
+}
+
 /// The clips and the nodes they move, or `None` when no moving track names a node of `nif`. A rig bone binds to the node
 /// of its name, on the rig reference pose. Generic clips shared across models key a name-hash target instead, which binds
 /// to the node named after the clip's folder on that node's own pose.
@@ -99,6 +112,7 @@ pub(crate) fn load(nif_path: &Path, nif: &NifFile, root: usize, source: &SfAnima
         let af = decode_af(&bytes, &rig).map_err(|e| format!("sf animation: {}: {e}", af_path.display()))?;
         clips.push(Clip { name, looping, af });
     }
+    name_stages_by_event(&mut clips);
 
     let mut targets: Vec<AfTarget> = Vec::new();
     for track in clips.iter().flat_map(|clip| &clip.af.tracks) {
@@ -343,6 +357,13 @@ mod tests {
         let manager = back.blocks.iter().find(|b| b.type_name == "NiControllerManager").unwrap();
         assert!(matches!(manager.get_field("Controller Sequences"), Some(NifValue::Array(s)) if s.len() == 2));
         assert!(matches!(back.blocks[root].get_field("Controller"), Some(NifValue::Ref(id)) if back.blocks[*id as usize].type_name == "NiControllerManager"));
+    }
+
+    #[test]
+    fn a_stage_event_plays_its_transition() {
+        let mut clips = ["Stage1", "Stage2", "Stage2Transition", "Idle"].map(|name| clip(name, false, Vec::new(), Vec::new()));
+        name_stages_by_event(&mut clips);
+        assert_eq!(clips.map(|clip| clip.name), ["Stage1", "Stage2NoTransition", "Stage2", "Idle"]);
     }
 
     #[test]

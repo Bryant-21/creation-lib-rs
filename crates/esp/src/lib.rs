@@ -65,6 +65,7 @@ pub mod xcri;
 pub mod catalog_source;
 pub mod editor;
 pub mod languages;
+mod master_dates;
 pub mod mod_authoring;
 pub mod plugin_api;
 pub mod record_types;

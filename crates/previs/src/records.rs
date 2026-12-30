@@ -236,6 +236,9 @@ pub fn read_land(plugin: &Plugin, record: &RecordRef) -> Result<LandHeights> {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ReferencePolicy {
     pub accept_layer: bool,
+    /// Closed doors outdoors block the view, as indoors. The shipped worlds do it (204 of their 238 outdoor gates
+    /// follow [`crate::previs`]'s door rule), but how much it hides in converted worlds is not measured.
+    pub outdoor_gates: bool,
 }
 
 pub enum Reference {
@@ -318,6 +321,9 @@ pub struct Base {
     pub signature: [u8; 4],
     pub is_marker: bool,
     pub model: Option<String>,
+    /// Why a reference to it can change shape or vanish at runtime. Of the scripted and destructible bases,
+    /// Fallout4.esm's previs lists hold only terminals, whose scripts run their menus, and a single activator.
+    pub dynamic: Option<&'static str>,
     /// An ACTI with a water form (`WNAM`): CK's `TESObjectACTI::IsWater`.
     pub is_water: bool,
 }
@@ -336,8 +342,14 @@ pub fn read_base(plugin: &Plugin, record: &RecordRef) -> Result<Base> {
             record.form_id
         )));
     }
+    let dynamic = subrecords.iter().find_map(|(field, _)| match &field {
+        b"VMAD" if &record.signature != b"TERM" => Some("scripted"),
+        b"DEST" => Some("destructible"),
+        _ => None,
+    });
     Ok(Base {
         signature: record.signature,
+        dynamic,
         is_marker: record.flags & BASE_FLAG_IS_MARKER != 0,
         model: models.into_iter().next(),
         is_water: &record.signature == b"ACTI"

@@ -481,13 +481,31 @@ pub fn convert_starfield_nif(
             .filter_map(|(index, target)| scene_nodes.get(&target.node).map(|out| (index, *out)))
             .collect();
         let moving: HashSet<usize> = animation.moving.iter().map(|target| target.node).collect();
-        let bodies =
-            install_node_collisions(&src_nif, &mut dest_nif, &scene_nodes, &moving, &mut report);
+        let chassis = self_rigged && is_chassis_only(&src_nif, &moving);
+        let bodies = if chassis {
+            install_collision(
+                &src_nif,
+                &mut dest_nif,
+                dest_root_id,
+                root_id,
+                &fallback_vertices,
+                &fallback_triangles,
+                &mut report,
+                false,
+                true,
+            )?;
+            1
+        } else {
+            install_node_collisions(&src_nif, &mut dest_nif, &scene_nodes, &moving, &mut report)
+        };
         crate::sf_anim::write_controllers(&mut dest_nif, dest_root_id, animation, &targets);
         report.animated_nodes = targets.len() as u32;
         report.sequences = animation.clips.len() as u32;
-        let articulated = if bodies > 1 { BSX_ARTICULATED } else { 0 };
-        set_bsx_bits(&mut dest_nif, dest_root_id, BSX_ANIMATED | BSX_COMPLEX | articulated);
+        // FO4 gives an animated furniture's root body no motion, and a vehicle drives on it.
+        if !chassis {
+            let articulated = if bodies > 1 { BSX_ARTICULATED } else { 0 };
+            set_bsx_bits(&mut dest_nif, dest_root_id, BSX_ANIMATED | BSX_COMPLEX | articulated);
+        }
     } else if report.skinned_shapes == 0 || own_rig {
         install_collision(
             &src_nif,
@@ -1822,6 +1840,21 @@ fn install_collision(
     Ok(())
 }
 
+/// The model's one body is dynamic and no sequence moves its node: a vehicle whose hatches open, not a prop with moving solids.
+fn is_chassis_only(nif: &NifFile, moving: &HashSet<usize>) -> bool {
+    let mut bodies = nif.blocks.iter().filter(|b| b.type_name == "bhkNPCollisionObject");
+    let (Some(body), None) = (bodies.next(), bodies.next()) else { return false };
+    let (Some(NifValue::Ref(target)), Some(NifValue::Ref(data))) = (body.get_field("Target"), body.get_field("Data")) else {
+        return false;
+    };
+    !moving.contains(&(*target as usize))
+        && nif
+            .get_block(*data as usize)
+            .and_then(|system| system.get_field("Binary Data"))
+            .and_then(|data| crate::cloth::byte_array_to_bytes(data).ok())
+            .is_some_and(|bytes| crate::fo76_collision::SourceCollisionContext::new(&bytes).body_metadata(0).motion_type == Some(2))
+}
+
 /// Each source `bhkNPCollisionObject` on its own preserved node, so parts the sequences move carry their collision: bodies
 /// under a moving node are keyframed on ANIMSTATIC, the rest stay static.
 fn install_node_collisions(
@@ -2111,5 +2144,40 @@ fn set_bsx_bits(nif: &mut NifFile, root_id: usize, bits: u64) {
             NifValue::Array(extra_ids.into_iter().map(NifValue::Ref).collect()),
         );
         block.set_field("Num Extra Data List", NifValue::UInt(count));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires extracted Starfield assets (STARFIELD_EXTRACTED_DIR with SFBGS047)"]
+    fn a_rover_with_hatch_animations_keeps_its_chassis_on_the_root() {
+        let extracted = PathBuf::from(std::env::var("STARFIELD_EXTRACTED_DIR").unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("moonjumper.nif");
+        let options = SfConvertOptions {
+            geometries_root: extracted.join("geometries"),
+            material_path_rewriter: None,
+            target_skeleton: None,
+            translation_maps_dir: None,
+            weapon_role: None,
+            cloth_companions: Vec::new(),
+            animation: Some(crate::sf_anim::SfAnimationSource {
+                rig: "actors/sfbgs047/rovera/characterassets/skeleton.rig".into(),
+                animations: "actors/sfbgs047/rovera/animations".into(),
+                open_close: false,
+            }),
+            weapon_animation: None,
+        };
+        let report = convert_starfield_nif(&extracted.join("meshes/actors/sfbgs047/rovera/mesh/moonjumper/moonjumper.nif"), &output, &options).unwrap();
+        assert!(report.sequences > 0);
+        let nif = NifFile::load(output).unwrap();
+        let bodies = nif.find_blocks("bhkNPCollisionObject");
+        assert_eq!(bodies.len(), 1);
+        assert!(matches!(nif.blocks[0].get_field("Collision Object"), Some(NifValue::Ref(id)) if *id as usize == bodies[0]));
+        let flags = nif.blocks[nif.find_blocks("BSXFlags")[0]].get_field("Integer Data").map(NifValue::as_i64);
+        assert_eq!(flags, Some(BSX_HAVOK_FLAG as i64));
     }
 }

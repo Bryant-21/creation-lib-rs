@@ -1,4 +1,4 @@
-use crate::incremental::{DirectPackStats, pack_fo4_direct};
+use crate::incremental::{DirectPackStats, io_at, pack_fo4_direct};
 use crate::pack_fo4_stream::PackOptions;
 use crate::{
     Borrowed, CompressionResult, ReaderWithOptions as _, containers::Bytes, fo4, tes4,
@@ -117,11 +117,11 @@ pub fn pack_archive(
         validate_playstation_audio(&entries)?;
     }
     if let Some(parent) = output_path.parent() {
-        fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+        fs::create_dir_all(parent).map_err(io_at("output dir", parent))?;
     }
 
     let run = || -> PackResult<()> {
-        let mut out = fs::File::create(output_path).map_err(|err| err.to_string())?;
+        let mut out = fs::File::create(output_path).map_err(io_at("output create", output_path))?;
         match kind {
             PackKind::Tes4 { version } => {
                 let (archive, options) =
@@ -241,11 +241,11 @@ pub fn pack_archive_entries_with_stats(
         validate_playstation_audio(&entries)?;
     }
     if let Some(parent) = output_path.parent() {
-        fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+        fs::create_dir_all(parent).map_err(io_at("output dir", parent))?;
     }
 
     let run = || -> PackResult<Option<DirectPackStats>> {
-        let mut out = fs::File::create(output_path).map_err(|err| err.to_string())?;
+        let mut out = fs::File::create(output_path).map_err(io_at("output create", output_path))?;
         let direct_stats = match kind {
             PackKind::Tes4 { version } => {
                 let (archive, options) =
@@ -456,7 +456,7 @@ fn validate_playstation_audio(entries: &[FileEntry]) -> PackResult<()> {
             continue;
         }
 
-        let bytes = fs::read(&entry.full_path).map_err(|err| err.to_string())?;
+        let bytes = fs::read(&entry.full_path).map_err(io_at("read", &entry.full_path))?;
         if bytes.len() < 12 || &bytes[..4] != b"FUZE" {
             return Err(format!(
                 "invalid PlayStation FUZ container: {}",
@@ -755,7 +755,7 @@ fn build_tes4_archive(
             let mut saw_pex = false;
             infer_tes4_flags(&entry.rel_slash_lower, &mut types, &mut flags, &mut saw_pex);
 
-            let bytes = fs::read(&entry.full_path).map_err(|err| err.to_string())?;
+            let bytes = fs::read(&entry.full_path).map_err(io_at("read", &entry.full_path))?;
             let mut file = <tes4::File as crate::CompressableFrom<Box<[u8]>>>::from_decompressed(
                 bytes.into_boxed_slice(),
             );
@@ -909,7 +909,7 @@ fn build_fo4_archive(
                     ));
                 }
 
-                let bytes = fs::read(&entry.full_path).map_err(|err| err.to_string())?;
+                let bytes = fs::read(&entry.full_path).map_err(io_at("read", &entry.full_path))?;
                 let source_file = fo4::File::read(Borrowed(&bytes), &read_options)
                     .map_err(|err| err.to_string())?;
                 let allow_compression =

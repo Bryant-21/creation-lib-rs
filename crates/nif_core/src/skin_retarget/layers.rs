@@ -220,6 +220,91 @@ pub(super) fn pin_folds(nif: &NifFile, shapes: &[SkinnedShape]) -> Vec<FoldPin> 
     pins
 }
 
+/// An outfit's own cloth runs on, black, under the bare chest in its opening, and pushed off the body it comes out through
+/// that chest. Drops the triangles hidden in the source under that skin, or under it, the head's neck and the opening's lapels.
+/// Returns the rest that lies partly under skin (shape, triangle).
+pub(super) fn drop_cloth_under_skin(nif: &mut NifFile, shapes: &[SkinnedShape], neck: &[[f64; 3]]) -> HashSet<(usize, [usize; 3])> {
+    const STEPS: usize = 4;
+    /// A coat's front, or the chest over a lining that slants back to the neck, stands this far off it.
+    const HIDDEN_REACH: f64 = 6.0;
+    /// FO3's neck opening sits 2.2 lower in front than FO4's.
+    const NECK_MARGIN: f64 = 2.5;
+    /// Lining and chest share their border.
+    const SAME: f64 = 0.1;
+    let (skin, cloth): (Vec<_>, Vec<_>) = shapes.iter().partition(|shape| super::is_skin_textured(nif, shape));
+    let skin: Vec<[[f64; 3]; 3]> = skin.iter().flat_map(|shape| shell(nif, shape.shape).corners).collect();
+    let centre = super::centre_of(neck);
+    let off_axis = |p: [f64; 3]| (p[0] - centre[0]).hypot(p[1] - centre[1]);
+    let neck_radius = neck.iter().map(|&p| off_axis(p)).fold(0.0, f64::max);
+    let neck_floor = neck.iter().map(|p| p[2]).fold(f64::MAX, f64::min);
+    let in_neck = |p: [f64; 3]| p[2] >= neck_floor - NECK_MARGIN && off_axis(p) <= neck_radius + NECK_MARGIN;
+    let mut under = HashSet::new();
+    if skin.is_empty() {
+        return under;
+    }
+    let grid = TriangleGrid::new(&skin, HIDDEN_REACH);
+    let over: Vec<[[f64; 3]; 3]> = cloth.iter().flat_map(|shape| shell(nif, shape.shape).corners).collect();
+    let over_grid = TriangleGrid::new(&over, HIDDEN_REACH);
+    let mut scratch = Vec::new();
+    for shape in cloth {
+        let points: Vec<[f64; 3]> = vertex_views(nif, shape.shape).iter().map(|v| v.position).collect();
+        let tris = triangles(&nif.blocks[shape.shape]);
+        let mut kept = Vec::with_capacity(tris.len());
+        for &t in &tris {
+            let corners = t.map(|v| points[v]);
+            let Some(n) = unit_normal(&corners, 1.0) else {
+                kept.push(t);
+                continue;
+            };
+            let mut covered = |p: [f64; 3], from: f64| {
+                grid.candidates(p, &mut scratch).is_some_and(|near| near.iter().any(|&i| lies_over(p, n, &skin[i as usize], from..HIDDEN_REACH)))
+            };
+            let samples: Vec<([f64; 3], bool, bool)> = (0..=STEPS)
+                .flat_map(|i| (0..=STEPS - i).map(move |j| [i, j, STEPS - i - j].map(|w| w as f64 / STEPS as f64)))
+                .map(|w| (0..3).fold([0.0; 3], |sum, k| add(sum, scale(corners[k], w[k]))))
+                .map(|p| (p, covered(p, LAYER_MIN), covered(p, -SAME)))
+                .collect();
+            let mut unseen = |p: [f64; 3]| {
+                (0..=HIDDEN_REACH as usize).any(|out| in_neck(add(p, scale(n, out as f64))))
+                    || over_grid.candidates(p, &mut scratch).is_some_and(|near| near.iter().any(|&i| lies_over(p, n, &over[i as usize], LAYER_MIN..HIDDEN_REACH)))
+            };
+            let partly = samples.iter().any(|&(_, under_skin, _)| under_skin);
+            if partly && samples.iter().all(|&(p, _, at_skin)| at_skin || unseen(p)) {
+                continue;
+            }
+            kept.push(t);
+            if partly {
+                under.insert((shape.shape, t));
+            }
+        }
+        if kept.len() < tris.len() && !kept.is_empty() {
+            let count = NifValue::UInt(kept.len() as u64);
+            let block = &mut nif.blocks[shape.shape];
+            block.set_field("Triangles", NifValue::Array(kept.iter().map(|t| crate::skin::triangle_value(t.map(|v| v as u32))).collect()));
+            for field in ["Num Triangles", "Num Primitives"] {
+                if block.get_field(field).is_some() {
+                    block.set_field(field, count.clone());
+                }
+            }
+        }
+    }
+    under
+}
+
+/// Whether the way out of the cloth from `p` along `n` leaves through the front of `t` within `reach`.
+fn lies_over(p: [f64; 3], n: [f64; 3], t: &[[f64; 3]; 3], reach: std::ops::Range<f64>) -> bool {
+    let (ab, ac) = (sub(t[1], t[0]), sub(t[2], t[0]));
+    let facing = dot(cross(ab, ac), n);
+    if facing <= 1e-9 {
+        return false;
+    }
+    let from = sub(p, t[0]);
+    let q = cross(from, n);
+    let (v, w) = (-dot(ac, q) / facing, dot(ab, q) / facing);
+    let along = -dot(cross(ab, ac), from) / facing;
+    v >= 0.0 && w >= 0.0 && v + w <= 1.0 && reach.contains(&along)
+}
+
 pub(super) struct CoverPin {
     shape: usize,
     vertex: usize,
@@ -248,6 +333,10 @@ fn nearest_layer(p: [f64; 3], shell: &Shell, tris: impl Iterator<Item = usize>) 
 impl CoverPin {
     pub(super) fn vertex(&self) -> (usize, usize) {
         (self.shape, self.vertex)
+    }
+
+    pub(super) fn over(&self) -> usize {
+        self.over
     }
 
     pub(super) fn under_own_shape(&self) -> bool {
@@ -549,5 +638,25 @@ mod tests {
         let bandana_z = [0, 1, 2].map(|v| (z(&nif, bandana.shape, v) * 1e4).round() / 1e4);
         assert_eq!(bandana_z, [-COVER_GAP as f32, -0.05, -0.3], "back under, at most as deep as before; the one still under stays");
         assert!((4..8).all(|v| z(&nif, collar.shape, v) == 0.0), "the collar stays put");
+    }
+
+    #[test]
+    fn black_lining_under_a_bare_chest_goes_and_the_cloth_running_past_it_stays() {
+        let mut nif = NifFile::new("fo4");
+        let square = |half: f32, z: f32| [[-half, -half, z], [half, -half, z], [half, half, z], [-half, half, z]];
+        let chest = shape_of(&mut nif, &square(5.0, 0.0), &[[0, 1, 2], [0, 2, 3]]);
+        let set = nif.add_block("BSShaderTextureSet", None);
+        nif.blocks[set].set_field("Textures", NifValue::Array(vec![NifValue::String(r"textures\characters\female\UpperBodyFemale.dds".into())]));
+        let shader = nif.add_block("BSLightingShaderProperty", None);
+        nif.blocks[shader].set_field("Texture Set", NifValue::Ref(set as i32));
+        nif.blocks[chest.shape].set_field("Shader Property", NifValue::Ref(shader as i32));
+        // Vertices 0..4 the lining under the chest, 4..7 a front that starts under it and runs past its hem.
+        let points: Vec<_> = square(4.0, -1.0).into_iter().chain([[-4.0, -4.0, -1.0], [4.0, -20.0, -1.0], [4.0, -4.0, -1.0]]).collect();
+        let coat = shape_of(&mut nif, &points, &[[0, 1, 2], [0, 2, 3], [4, 5, 6]]);
+        let neck = [[-1.0, 0.0, 90.0], [1.0, 0.0, 90.0], [0.0, 1.0, 90.0]];
+        let partly = drop_cloth_under_skin(&mut nif, &[chest.clone(), coat.clone()], &neck);
+        assert_eq!(triangles(&nif.blocks[coat.shape]), [[4, 5, 6]]);
+        assert_eq!(partly, HashSet::from([(coat.shape, [4, 5, 6])]), "never a layer the chest is tucked behind");
+        assert_eq!(triangles(&nif.blocks[chest.shape]).len(), 2);
     }
 }

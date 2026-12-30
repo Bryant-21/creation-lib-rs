@@ -4,13 +4,15 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use glam::Vec3;
 use materials_native::base::BaseHeader;
 use materials_native::bgem;
 use materials_native::convert::select_cubemap_bgem;
 
 use crate::convert_file::{apply_bgem_to_effect_shader, effect_shader_fields, remove_blocks};
 use crate::model::{value_f64, NifBlock, NifFile, NifValue};
-use crate::skyrim::{linked_alpha_settings, lit_effect_material, AlphaSettings};
+use crate::operations::access::{triangle_indices, vertex_positions};
+use crate::skyrim::{linked_alpha_settings, lit_effect_material, lit_shape_has_holes, AlphaSettings};
 
 const LIGHTING_SHADER: &str = "BSLightingShaderProperty";
 const EFFECT_SHADER: &str = "BSEffectShaderProperty";
@@ -34,6 +36,10 @@ const BLEND_ONE: u32 = 0;
 const BLEND_SRC_ALPHA: u32 = 6;
 const BLEND_INV_SRC_ALPHA: u32 = 7;
 const OPAQUE_ALPHA: u8 = 250;
+const EMPTY_ALPHA: u8 = 12;
+/// Lies between a crib with plastic sides (75% opaque), better solid than black, and a helmet with a visor (71%).
+const SOLID_SHARE: f64 = 0.73;
+const SURFACE_POINTS: f32 = 16384.0;
 
 /// Texture paths are relative to `textures/`.
 pub struct LitEffectInput {
@@ -87,44 +93,82 @@ fn controller_chain(nif: &NifFile, shader: &NifBlock) -> Vec<usize> {
 }
 
 /// Non-standard blends (additive, modulated) always need the effect shader. A standard blend needs real transparency, since
-/// many legacy opaque meshes leave blending on: a shape whose texels are over 90% opaque stays lit. Only the texels under
-/// the shape's own `uvs` count, as a shared atlas can pair a glass with opaque cutlery.
-pub fn shows_through(blend: (u32, u32), opacity: f32, diffuse: Option<&Path>, vertex_alpha: bool, uvs: &[(f32, f32)]) -> bool {
+/// many legacy opaque meshes leave blending on. FO4 gives an effect shape a room's directional light and four lamps but never
+/// its ambient light, so a mostly solid one would be black in most rooms. Holes don't count: `has_holes` cuts them out. Only
+/// the texels under the shape's own `surface` count, as a shared atlas can pair a glass with opaque cutlery.
+pub fn shows_through(blend: (u32, u32), opacity: f32, diffuse: Option<&Path>, vertex_alpha: bool, surface: &[SurfacePoint]) -> bool {
     if blend != (BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA) || opacity < 1.0 || vertex_alpha {
         return true;
     }
-    let Some(image) = diffuse.and_then(|path| directxtex_native::read_dds_rgba_image(path).ok()) else {
-        return false;
-    };
+    surface_shares(diffuse, surface).is_some_and(|(opaque, empty)| opaque <= SOLID_SHARE * (1.0 - empty))
+}
+
+/// Whether a shape that stays lit has spots its texture leaves empty. It loses its blend, so without an alpha test the hidden
+/// texels would fill them.
+pub fn has_holes(diffuse: Option<&Path>, surface: &[SurfacePoint]) -> bool {
+    surface_shares(diffuse, surface).is_some_and(|(_, empty)| empty > 0.005)
+}
+
+/// The opaque and the empty part of the surface; of the whole texture when there is no surface.
+fn surface_shares(diffuse: Option<&Path>, surface: &[SurfacePoint]) -> Option<(f64, f64)> {
+    let image = directxtex_native::read_dds_rgba_image(diffuse?).ok()?;
     let (width, height) = (image.width as usize, image.height as usize);
-    let alpha_at = |&(u, v): &(f32, f32)| {
+    let alpha_at = |&SurfacePoint { uv: (u, v), .. }: &SurfacePoint| {
         let x = (u.rem_euclid(1.0) * width as f32) as usize;
         let y = (v.rem_euclid(1.0) * height as f32) as usize;
         image.rgba[(y.min(height - 1) * width + x.min(width - 1)) * 4 + 3]
     };
-    let (samples, opaque) = if uvs.is_empty() {
-        (image.rgba.len() / 4, image.rgba.chunks_exact(4).filter(|texel| texel[3] >= OPAQUE_ALPHA).count())
+    let texels: Vec<(u8, f64)> = if surface.is_empty() {
+        image.rgba.chunks_exact(4).map(|texel| (texel[3], 1.0)).collect()
     } else {
-        (uvs.len(), uvs.iter().filter(|uv| alpha_at(uv) >= OPAQUE_ALPHA).count())
+        surface.iter().map(|point| (alpha_at(point), f64::from(point.area))).collect()
     };
-    opaque * 10 < samples * 9
+    let whole: f64 = texels.iter().map(|&(_, area)| area).sum();
+    let share = |counts: fn(u8) -> bool| texels.iter().filter(|&&(alpha, _)| counts(alpha)).map(|&(_, area)| area).sum::<f64>() / whole;
+    Some((share(|alpha| alpha >= OPAQUE_ALPHA), share(|alpha| alpha <= EMPTY_ALPHA)))
 }
 
-pub fn shape_uvs(nif: &NifFile, shader_id: usize) -> Vec<(f32, f32)> {
-    nif.blocks
+pub struct SurfacePoint {
+    pub uv: (f32, f32),
+    pub area: f32,
+}
+
+/// Points spread evenly over the shader's triangles, each with the area it stands for. Counting vertices instead would let a
+/// small detailed part, such as a camera's viewfinder, decide for the whole model.
+pub fn shape_surface(nif: &NifFile, shader_id: usize) -> Vec<SurfacePoint> {
+    let mut corners: Vec<[([f32; 3], (f32, f32)); 3]> = Vec::new();
+    for shape in nif.blocks.iter().filter(|shape| shape.get_field("Shader Property").map(NifValue::as_i64) == Some(shader_id as i64)) {
+        let (Some(positions), Some(triangles)) = (vertex_positions(shape), triangle_indices(shape)) else { continue };
+        let Some(NifValue::Array(vertices)) = shape.get_field("Vertex Data") else { continue };
+        let corner = |index: i32| {
+            let index = usize::try_from(index).ok()?;
+            let NifValue::Struct(fields) = vertices.get(index)? else { return None };
+            let NifValue::Struct(uv) = fields.get("UV")? else { return None };
+            Some((*positions.get(index)?, (value_f64(uv.get("u"))? as f32, value_f64(uv.get("v"))? as f32)))
+        };
+        corners.extend(triangles.iter().filter_map(|&[a, b, c]| Some([corner(a)?, corner(b)?, corner(c)?])));
+    }
+    let size = |&[(a, _), (b, _), (c, _)]: &[([f32; 3], (f32, f32)); 3]| (Vec3::from(b) - Vec3::from(a)).cross(Vec3::from(c) - Vec3::from(a)).length();
+    let whole: f32 = corners.iter().map(size).sum();
+    corners
         .iter()
-        .filter(|shape| shape.get_field("Shader Property").map(NifValue::as_i64) == Some(shader_id as i64))
-        .filter_map(|shape| match shape.get_field("Vertex Data") {
-            Some(NifValue::Array(vertices)) => Some(vertices),
-            _ => None,
-        })
-        .flatten()
-        .filter_map(|vertex| match vertex {
-            NifValue::Struct(fields) => match fields.get("UV") {
-                Some(NifValue::Struct(uv)) => Some((value_f64(uv.get("u"))? as f32, value_f64(uv.get("v"))? as f32)),
-                _ => None,
-            },
-            _ => None,
+        .filter(|triangle| size(triangle) > 0.0)
+        .flat_map(|triangle| {
+            let &[(_, uv_a), (_, uv_b), (_, uv_c)] = triangle;
+            let steps = (SURFACE_POINTS * size(triangle) / whole).sqrt().ceil() as usize;
+            let area = size(triangle) / (steps * steps) as f32;
+            let at = move |b: f32, c: f32| {
+                let mix = |a_value: f32, b_value: f32, c_value: f32| a_value * (1.0 - b - c) + b_value * b + c_value * c;
+                SurfacePoint { uv: (mix(uv_a.0, uv_b.0, uv_c.0), mix(uv_a.1, uv_b.1, uv_c.1)), area }
+            };
+            let third = move |index: usize, thirds: f32| (index as f32 + thirds / 3.0) / steps as f32;
+            (0..steps).flat_map(move |row| {
+                (0..steps - row).flat_map(move |column| {
+                    let upward = at(third(row, 1.0), third(column, 1.0));
+                    let downward = (column + row + 1 < steps).then(|| at(third(row, 2.0), third(column, 2.0)));
+                    [Some(upward), downward].into_iter().flatten()
+                })
+            })
         })
         .collect()
 }
@@ -176,7 +220,7 @@ pub fn with_shape_geometry<T>(nif: &mut NifFile, shader_id: usize, read: impl Fn
 /// without render passes. See-through shapes become effect shaders, cutouts keep only their test, the rest turn opaque.
 pub fn draw_blended_shapes_without_material(nif: &mut NifFile, diffuse_file: &dyn Fn(&str) -> Option<PathBuf>) -> bool {
     let shaders: Vec<NifBlock> = nif.blocks.iter().filter(|block| block.type_name == LIGHTING_SHADER).cloned().collect();
-    let (mut cutouts, mut opaque, mut effects) = (HashSet::new(), HashSet::new(), false);
+    let (mut cutouts, mut holes, mut opaque, mut effects) = (HashSet::new(), HashSet::new(), HashSet::new(), false);
     for shader in &shaders {
         let id = shader.block_id;
         let decal = shader.get_field("Shader Flags 1").is_some_and(|flags| flags.as_i64() as u64 & SLSF1_ANY_DECAL != 0);
@@ -189,23 +233,29 @@ pub fn draw_blended_shapes_without_material(nif: &mut NifFile, diffuse_file: &dy
             effects = true;
         } else if alpha.test {
             cutouts.insert(id);
+        } else if with_shape_geometry(nif, id, |nif| lit_shape_has_holes(nif, shader, id, Some(look), diffuse_file)) {
+            holes.insert(id);
         } else if (alpha.source_blend_mode, alpha.destination_blend_mode) == (BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA) {
             opaque.insert(id);
         }
         // shortcut: a tinting glass animated by a lit controller (Rex's skull cap) stays undrawn, as opaque it would hide
         // the brain; convert its controller to draw it.
     }
-    let cutout_alphas: Vec<usize> = nif
-        .blocks
-        .iter()
-        .filter(|shape| shape.get_field("Shader Property").is_some_and(|shader| usize::try_from(shader.as_i64()).is_ok_and(|id| cutouts.contains(&id))))
-        .filter_map(|shape| usize::try_from(shape.get_field("Alpha Property")?.as_i64()).ok())
-        .collect();
-    for id in cutout_alphas {
+    let alphas = |nif: &NifFile, shaders: &HashSet<usize>| -> Vec<usize> {
+        nif.blocks
+            .iter()
+            .filter(|shape| shape.get_field("Shader Property").is_some_and(|shader| usize::try_from(shader.as_i64()).is_ok_and(|id| shaders.contains(&id))))
+            .filter_map(|shape| usize::try_from(shape.get_field("Alpha Property")?.as_i64()).ok())
+            .collect()
+    };
+    for id in alphas(nif, &holes) {
+        blend_to_alpha_test(&mut nif.blocks[id]);
+    }
+    for id in alphas(nif, &cutouts) {
         let flags = nif.blocks[id].get_field("Flags").map_or(0, NifValue::as_i64);
         nif.blocks[id].set_field("Flags", NifValue::UInt((flags & !ALPHA_BLEND_BIT) as u64));
     }
-    let changed = effects || !cutouts.is_empty() || !opaque.is_empty();
+    let changed = effects || !cutouts.is_empty() || !holes.is_empty() || !opaque.is_empty();
     drop_blend_from_lit_shapes(nif, &opaque);
     if effects {
         remove_orphaned_texture_sets(nif);
@@ -374,6 +424,7 @@ pub fn source_data_root(nif_source: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operations::access::triangle_value;
 
     fn glass(blend: (u32, u32)) -> LitEffectInput {
         LitEffectInput {
@@ -474,11 +525,41 @@ mod tests {
             texel[3] = 0;
         }
         directxtex_native::write_dds_rgba_image(&path, 64, 64, &rgba, "R8G8B8A8_UNORM", false).unwrap();
-        let glass_uvs = [(0.05, 0.25), (0.06, 0.75), (0.1, 0.5)];
-        let cutlery_uvs = [(0.5, 0.25), (0.75, 0.75), (0.9, 0.5)];
+        let points = |uvs: [(f32, f32); 3]| uvs.map(|uv| SurfacePoint { uv, area: 1.0 });
+        let glass_uvs = points([(0.05, 0.25), (0.06, 0.75), (0.1, 0.5)]);
+        let cutlery_uvs = points([(0.5, 0.25), (0.75, 0.75), (0.9, 0.5)]);
         assert!(shows_through((6, 7), 1.0, Some(&path), false, &glass_uvs), "the glass samples its clear column");
         assert!(!shows_through((6, 7), 1.0, Some(&path), false, &cutlery_uvs), "opaque cutlery on the same atlas stays lit");
         assert!(shows_through((6, 7), 0.5, Some(&path), false, &cutlery_uvs), "a half-transparent material shows through an opaque texture");
+
+        let partly_clear = [((0.05, 0.5), 1.0), ((0.5, 0.5), 2.0)].map(|(uv, area)| SurfacePoint { uv, area });
+        assert!(!shows_through((6, 7), 1.0, Some(&path), false, &partly_clear), "a flag with holes stays lit");
+        rgba.chunks_exact_mut(4).filter(|texel| texel[3] == 0).for_each(|texel| texel[3] = 128);
+        let visor = dir.path().join("visor.dds");
+        directxtex_native::write_dds_rgba_image(&visor, 64, 64, &rgba, "R8G8B8A8_UNORM", false).unwrap();
+        assert!(shows_through((6, 7), 1.0, Some(&visor), false, &partly_clear), "a helmet with a visor does not");
+
+        // A large opaque quad and, on the clear column, a small one with nine times its vertices.
+        let corner = |x: f64, y: f64, u: f64, v: f64| {
+            let fields = |pairs: &[(&str, f64)]| {
+                NifValue::Struct(pairs.iter().map(|(name, value)| (name.to_string(), NifValue::Float(*value))).collect())
+            };
+            NifValue::Struct([("Vertex".to_string(), fields(&[("x", x), ("y", y), ("z", 0.0)])), ("UV".to_string(), fields(&[("u", u), ("v", v)]))].into_iter().collect())
+        };
+        let quad = |size: f64, u: f64| [corner(0.0, 0.0, u, 0.1), corner(size, 0.0, u, 0.9), corner(size, size, u, 0.9), corner(0.0, size, u, 0.1)];
+        let mut vertices: Vec<NifValue> = quad(10.0, 0.5).into();
+        (0..9).for_each(|_| vertices.extend(quad(1.0, 0.05)));
+        let triangles = (0..10).flat_map(|quad| [[0, 1, 2], [0, 2, 3]].map(|triangle| triangle_value(triangle.map(|index| index + quad * 4)))).collect();
+        let mut nif = NifFile::new("fo4");
+        let shader = nif.add_block(LIGHTING_SHADER, None);
+        let shape = nif.add_block("BSTriShape", None);
+        nif.blocks[shape].set_field("Shader Property", NifValue::Ref(shader as i32));
+        nif.blocks[shape].set_field("Vertex Data", NifValue::Array(vertices));
+        nif.blocks[shape].set_field("Triangles", NifValue::Array(triangles));
+        let surface = shape_surface(&nif, shader);
+        assert!((surface.iter().map(|point| point.area).sum::<f32>() - 218.0).abs() < 0.1, "the points cover every triangle once");
+        assert!(!shows_through((6, 7), 1.0, Some(&path), false, &surface), "a small clear part does not make the model glass");
+        assert!(has_holes(Some(&path), &surface) && !has_holes(Some(&path), &cutlery_uvs), "the clear part of a lit shape is cut out");
     }
 
     #[test]

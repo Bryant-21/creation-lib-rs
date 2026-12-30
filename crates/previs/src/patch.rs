@@ -16,6 +16,7 @@ use esp_authoring_core::plugin_runtime::{record_form_ids, remap_record_bytes};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 
+use crate::cell_offsets::encode_without_tables;
 use crate::detect::{DUMMY_XPRI_OBJECT, cluster_center, default_fixer_plugins, field_regressions, lost_regions};
 use crate::eligibility::{Eligibility, Place};
 use crate::error::{PrevisError, Result};
@@ -25,6 +26,7 @@ use crate::plugin::{COMPRESSED_FLAG, HEADER_SIZE, Plugin, RecordRef, SubrecordIt
 use crate::records::RECORD_FLAG_DELETED;
 
 const GAME: &str = "fo4";
+pub(crate) const PATCH_AUTHOR: &[u8] = b"ModBox21\0";
 /// The plugin's own records take index `masters.len()`; 0xFF is the runtime's.
 const MAX_MASTERS: usize = 0xFE;
 const FORM_VERSION: u16 = 131;
@@ -576,7 +578,10 @@ fn cut_patch(seed: &Plugin, seed_report: &SeedReport, output: &Path) -> Result<(
     }
     for (&world, world_layout) in &mut layout.worlds {
         let record = seed.record(world).ok_or_else(|| PrevisError::invalid(format!("WRLD {world:08X} is not in the seed")))?;
-        world_layout.record = seed.raw_record(&record).to_vec();
+        // The copied seek tables describe the plugin they came from. With them the game misses this plugin's CELLs and
+        // keeps the master's; without them it searches the groups.
+        let raw = seed.raw_record(&record);
+        world_layout.record = with_payload(raw, encode_without_tables(&payload(raw)?))?;
         let persistent_cell = seed.cells.iter().find(|(id, t)| t.world == Some(world) && !seed.world_cells.get(&world).is_some_and(|c| c.contains(id)));
         if let Some((&id, topology)) = persistent_cell {
             let standing = children(&topology.persistent);
@@ -943,7 +948,7 @@ fn write_plugin(path: &Path, masters: &[String], layout: &Layout, esm: bool) -> 
     hedr.extend_from_slice(&(writer.records as u32).to_le_bytes());
     hedr.extend_from_slice(&0x800u32.to_le_bytes());
     encode_subrecord(&mut header, b"HEDR", &hedr);
-    encode_subrecord(&mut header, b"CNAM", b"ModBox21\0");
+    encode_subrecord(&mut header, b"CNAM", PATCH_AUTHOR);
     for master in masters {
         let mut name = master.as_bytes().to_vec();
         name.push(0);
@@ -1421,7 +1426,7 @@ mod tests {
             record(b"CELL", form_id, 0, 10, &[subrecord(b"DATA", &0u16.to_le_bytes()), subrecord(b"XCLC", &xclc)])
         };
         let world = group(u32::from_le_bytes(*b"WRLD"), 0, &[
-            record(b"WRLD", 0x700, 0, 10, &[subrecord(b"EDID", b"World\0")]),
+            record(b"WRLD", 0x700, 0, 10, &[subrecord(b"EDID", b"World\0"), subrecord(b"OFST", &[1; 4]), subrecord(b"CLSZ", &[1; 4])]),
             group(0x700, 1, &[
                 record(b"CELL", 0x701, 0x400, 10, &[subrecord(b"DATA", &2u16.to_le_bytes())]),
                 group(0x701, 6, &[group(0x701, 8, &[place(0x710, true, 100.0), place(0x711, true, 9000.0)])]),
@@ -1454,7 +1459,18 @@ mod tests {
         assert_eq!(plugin.cells[&0x720].temporary.len(), 1);
         assert_eq!(plugin.cells_at(0x700, 0, 0), [0x720]);
         drop(plugin);
+        let copy: SeedReport = serde_json::from_str(&serde_json::to_string(&seed).unwrap()).unwrap();
         let report = write_patch(&PatchRequest { seed, output: dir.path().join("out").join("Repair.esm"), esm: true }).unwrap();
         assert_eq!(report.unchanged, ["000720:Fallout4.esm"], "context CELLs are never patched or reported");
+
+        stamp(&copy, &[(0x720, 0x721)]);
+        let output = dir.path().join("out").join("Repair.esm");
+        write_patch(&PatchRequest { seed: copy, output: output.clone(), esm: true }).unwrap();
+        let patch = Plugin::open(&output).unwrap();
+        assert_eq!(patch.cells_at(0x700, 0, 0), [0x720]);
+        let world = patch.record(0x700).unwrap();
+        let world = patch.subrecords_at(&world).unwrap();
+        assert!(world.first(b"EDID").is_some());
+        assert!(world.first(b"OFST").is_none() && world.first(b"CLSZ").is_none(), "stale seek tables hide the patch's CELLs from the game");
     }
 }

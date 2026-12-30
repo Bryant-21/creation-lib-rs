@@ -41,6 +41,7 @@ const EFFECT_LOOKUP_SCALE: f32 = 1.0;
 
 mod flag1 {
     pub const SPECULAR: u32 = 1 << 0;
+    pub const TEMP_REFRACTION: u32 = 1 << 2;
     pub const GREYSCALE_TO_PALETTE_COLOR: u32 = 1 << 4;
     pub const GREYSCALE_TO_PALETTE_ALPHA: u32 = 1 << 5;
     pub const USE_FALLOFF: u32 = 1 << 6;
@@ -53,6 +54,7 @@ mod flag1 {
     pub const EYE_ENVIRONMENT_MAPPING: u32 = 1 << 17;
     pub const SCREENDOOR_ALPHA_FADE: u32 = 1 << 19;
     pub const TESSELLATE: u32 = 1 << 25;
+    pub const HIDDEN_OUTSIDE_SHADOWS: u32 = 1 << 20;
     pub const DECAL: u32 = 1 << 26;
     pub const DYNAMIC_DECAL: u32 = 1 << 27;
     pub const EXTERNAL_EMITTANCE: u32 = 1 << 29;
@@ -126,17 +128,23 @@ pub struct ExpandedShader {
     pub material_crc32: u32,
     pub alpha: AlphaSource,
     pub grayscale: f32,
+    /// The material keeps its shapes from hiding what is behind them in previs.
+    pub non_occluder: bool,
 }
 
 impl ExpandedShader {
     pub fn content_hash(&self) -> u64 {
         let mut hasher = DefaultHasher::new();
-        for (name, value) in &self.fields {
-            name.hash(&mut hasher);
-            hash_value(value, &mut hasher);
-        }
+        self.hash_fields(&[], &mut hasher);
         (self.flags1, self.flags2, self.material_crc32, &self.textures).hash(&mut hasher);
         hasher.finish()
+    }
+
+    pub(crate) fn hash_fields(&self, except: &[&str], hasher: &mut impl Hasher) {
+        for (name, value) in self.fields.iter().filter(|(name, _)| !except.contains(&name.split(':').next().unwrap_or(name))) {
+            name.hash(hasher);
+            hash_value(value, hasher);
+        }
     }
 
     /// Field order and float bits included, so one can stand in for the other.
@@ -148,10 +156,11 @@ impl ExpandedShader {
             && self.textures == other.textures
             && self.alpha == other.alpha
             && self.grayscale.to_bits() == other.grayscale.to_bits()
+            && self.non_occluder == other.non_occluder
     }
 }
 
-fn hash_value(value: &NifValue, hasher: &mut DefaultHasher) {
+fn hash_value(value: &NifValue, hasher: &mut impl Hasher) {
     std::mem::discriminant(value).hash(hasher);
     match value {
         NifValue::Float(v) => v.to_bits().hash(hasher),
@@ -188,6 +197,74 @@ fn identical_value(a: &NifValue, b: &NifValue) -> bool {
         ) => false,
         _ => a == b,
     }
+}
+
+/// The flags of a shape only shadow passes draw. The main pass skips the first word's bit 20
+/// (`BSLightingShaderProperty::GetRenderPasses`) and the local map the second word's bit 18; the shadow pass looks at
+/// neither. No shipped combined shape has exactly these.
+const SHADOW_ONLY_FLAGS1: u32 = flag1::CAST_SHADOWS | flag1::HIDDEN_OUTSIDE_SHADOWS | flag1::ZBUFFER_TEST;
+const SHADOW_ONLY_FLAGS2: u32 = flag2::ZBUFFER_WRITE | flag2::TRANSFORM_CHANGED | flag2::HIDE_ON_LOCAL_MAP;
+/// The texture of Bethesda's own shadow-only plane, `Markers\BlackPlane01.nif`.
+const SHADOW_ONLY_TEXTURE: &str = "Shared/Black01_d.DDS";
+
+pub(crate) fn is_shadow_only(shader: &NifBlock) -> bool {
+    let flags = |name: &str| uint(get_bare(&shader.fields, name)).unwrap_or(0) as u32;
+    flags("Shader Flags 1") == SHADOW_ONLY_FLAGS1 && flags("Shader Flags 2") & !flag2::DOUBLE_SIDED == SHADOW_ONLY_FLAGS2
+}
+
+impl ExpandedShader {
+    pub(crate) fn double_sided(&self) -> bool {
+        self.flags2 & flag2::DOUBLE_SIDED != 0
+    }
+
+    /// Whether any solid shape of the same sides casts the same shadow: it casts one, has no holes, and does not move.
+    pub(crate) fn casts_solid_shadow(&self, alpha: Option<Alpha>) -> bool {
+        is_lighting(self)
+            && self.flags1 & flag1::CAST_SHADOWS != 0
+            && self.flags1 & (flag1::SCREENDOOR_ALPHA_FADE | flag1::TESSELLATE) == 0
+            && self.flags2 & flag2::ZBUFFER_WRITE != 0
+            && self.flags2 & TREE_ANIM == 0
+            && !order_dependent(self, alpha)
+            && alpha.is_none_or(|a| a.flags & 0x200 == 0)
+            // Losing its material's name would make the shape an occluder.
+            && !self.non_occluder
+    }
+
+    /// The game reads the shadow flag of a named shader again from the material file, so the name has to go.
+    pub(crate) fn stop_casting(&mut self) {
+        self.set_flags(self.flags1 & !flag1::CAST_SHADOWS, self.flags2);
+        set_bare(&mut self.fields, "Name", NifValue::String(String::new()));
+    }
+
+    /// The shader of a shape that only casts the shadow of shapes like this one.
+    pub(crate) fn shadow_only(&self) -> ExpandedShader {
+        let mut shader = self.clone();
+        shader.set_flags(SHADOW_ONLY_FLAGS1, SHADOW_ONLY_FLAGS2 | self.flags2 & flag2::DOUBLE_SIDED);
+        shader.shader_type = SHADER_DEFAULT;
+        set_bare(&mut shader.fields, "Shader Type", NifValue::UInt(SHADER_DEFAULT as u64));
+        set_bare(&mut shader.fields, "Name", NifValue::String(String::new()));
+        set_bare(&mut shader.fields, "Alpha", float(1.0));
+        let mut textures = vec![String::new(); 10];
+        textures[0] = SHADOW_ONLY_TEXTURE.to_string();
+        shader.textures = Some(textures);
+        shader
+    }
+
+    fn set_flags(&mut self, flags1: u32, flags2: u32) {
+        (self.flags1, self.flags2) = (flags1, flags2);
+        set_bare(&mut self.fields, "Shader Flags 1", NifValue::UInt(flags1 as u64));
+        set_bare(&mut self.fields, "Shader Flags 2", NifValue::UInt(flags2 as u64));
+    }
+}
+
+pub(crate) fn is_lighting(shader: &ExpandedShader) -> bool {
+    shader.textures.is_some()
+}
+
+/// Whether the shape shows what was drawn before it: a blend, a decal or a refraction.
+pub(crate) fn order_dependent(shader: &ExpandedShader, alpha: Option<Alpha>) -> bool {
+    const ON_TOP: u32 = flag1::TEMP_REFRACTION | flag1::REFRACTION | flag1::DECAL | flag1::DYNAMIC_DECAL;
+    shader.flags1 & ON_TOP != 0 || alpha.is_some_and(|a| a.flags & 1 != 0)
 }
 
 fn uint(value: Option<&NifValue>) -> Option<u64> {
@@ -675,6 +752,7 @@ fn clone_unnamed_lighting_shader(
         textures: Some(textures),
         material_crc32,
         alpha: AlphaSource::Source,
+        non_occluder: false,
     })
 }
 
@@ -705,6 +783,7 @@ fn clone_starfield_mat_shader(source: &NifBlock, assets: &AssetResolver, swap: S
         textures: None,
         material_crc32,
         alpha: AlphaSource::Source,
+        non_occluder: false,
         grayscale,
     })
 }
@@ -745,6 +824,7 @@ fn effect_shader(fields: IndexMap<String, NifValue>, flags1: u32, flags2: u32) -
         flags2,
         textures: None,
         alpha: AlphaSource::Source,
+        non_occluder: false,
         grayscale: EFFECT_LOOKUP_SCALE,
     })
 }
@@ -1080,6 +1160,7 @@ fn expand_lighting_shader(
         textures: Some(textures),
         material_crc32,
         alpha: AlphaSource::Material(material_alpha),
+        non_occluder: header.non_occluder,
         grayscale,
     })
 }

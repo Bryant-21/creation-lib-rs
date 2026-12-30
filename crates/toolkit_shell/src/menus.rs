@@ -41,6 +41,7 @@ pub const GROUPS: &[(&str, &[&[&str]])] = &[
             "modlist_merger",
             "verified_creations",
             "catalog_editor",
+            "poi_editor",
             "re_db",
         ]],
     ),

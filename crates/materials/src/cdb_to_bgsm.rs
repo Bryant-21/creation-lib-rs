@@ -11,6 +11,9 @@ use crate::bgsm::{self, BGSM_SIGNATURE, BgsmData};
 use crate::cdb::{self, CdbPayload, ResourceId};
 use crate::ce2::{self, Ce2MaterialPayload};
 use crate::pbr::{self, PbrToSpecGlossParams};
+use crate::sf_mat_bake;
+use crate::sf_mat_json::merge_cdbs;
+use rayon::prelude::*;
 
 const TARGET_BGSM_VERSION: u32 = 22;
 
@@ -25,6 +28,21 @@ fn cdb_cache() -> &'static Mutex<HashMap<PathBuf, Arc<CachedCdb>>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// The base game's database at `cdb_path`, then those DLC and Creations keep beside it, in name order.
+pub fn cdb_files(cdb_path: &Path) -> Vec<PathBuf> {
+    let creations = cdb_path.parent().map(|materials| materials.join("creations"));
+    let mut files: Vec<PathBuf> = creations
+        .and_then(|dir| source_vfs::read_dir(dir).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|creation| creation.join("materialsbeta.cdb"))
+        .filter(|cdb| source_vfs::is_file(cdb))
+        .collect();
+    files.sort_by_key(|path| path.to_string_lossy().to_ascii_lowercase());
+    files.insert(0, cdb_path.to_path_buf());
+    files
+}
+
 fn load_cdb(cdb_path: &Path) -> Result<Arc<CachedCdb>, String> {
     let cache = cdb_cache();
     if let Some(cached) = cache
@@ -35,9 +53,14 @@ fn load_cdb(cdb_path: &Path) -> Result<Arc<CachedCdb>, String> {
         return Ok(Arc::clone(cached));
     }
 
-    let bytes = source_vfs::read(cdb_path)
-        .map_err(|e| format!("failed to read {}: {e}", cdb_path.display()))?;
-    let payload = cdb::parse_cdb(&bytes).map_err(|e| e.to_string())?;
+    let payloads = cdb_files(cdb_path)
+        .iter()
+        .map(|path| {
+            let bytes = source_vfs::read(path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+            cdb::parse_cdb(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let (payload, _) = merge_cdbs(payloads).map_err(|e| e.to_string())?;
     let mut by_resource_id = HashMap::with_capacity(payload.objects.len());
     for obj in &payload.objects {
         let rid = obj.persistent_id;
@@ -84,6 +107,40 @@ pub fn project_material(cdb_path: &Path, mat_path: &str) -> Result<Ce2MaterialPa
         })?;
     ce2::project_indexed(&cached.payload, &cached.object_index, db_id)
         .ok_or_else(|| format!("failed to project CE2 material for {mat_path}"))
+}
+
+pub struct SamplingMaterial {
+    /// `materials/a/b.mat`; `None` when its folder is not among the given ones.
+    pub path: Option<String>,
+    pub payload: Ce2MaterialPayload,
+}
+
+/// Every material file of the database that samples a texture `wanted` accepts, by [`sf_mat_bake::texture_rel`] name.
+/// The database holds only hashes of its files' paths: the file name comes back from the material's own name, the
+/// folder (`a/b`, below `materials/`) from `folders`.
+pub fn materials_sampling<'a>(
+    cdb_path: &Path,
+    folders: impl IntoIterator<Item = &'a str>,
+    wanted: impl Fn(&str) -> bool + Sync,
+) -> Result<Vec<SamplingMaterial>, String> {
+    let cached = load_cdb(cdb_path)?;
+    let prefixes: HashMap<u32, String> = folders
+        .into_iter()
+        .map(|folder| if folder.is_empty() { "materials/".to_owned() } else { format!("materials/{folder}/") })
+        .map(|prefix| (cdb::resource_id_from_path(&prefix).dir, prefix))
+        .collect();
+    let files = cached.payload.objects.par_iter().filter(|o| o.persistent_id.ext == cdb::MAT_EXT && o.parent_db_id.is_none() && o.has_data);
+    Ok(files
+        .filter_map(|object| {
+            let payload = ce2::project_indexed(&cached.payload, &cached.object_index, object.db_id)?;
+            sf_mat_bake::material_textures(&payload).any(|texture| wanted(&texture)).then_some(())?;
+            let path = prefixes
+                .get(&object.persistent_id.dir)
+                .map(|prefix| format!("{prefix}{}.mat", payload.name).to_ascii_lowercase())
+                .filter(|path| cdb::resource_id_from_path(path) == object.persistent_id);
+            Some(SamplingMaterial { path, payload })
+        })
+        .collect())
 }
 
 /// A material the database cannot project counts as lit.
@@ -530,6 +587,24 @@ pub(crate) mod tests {
             return Path::new(&root).join("extracted/starfield");
         }
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extracted/starfield")
+    }
+
+    #[test]
+    fn a_creations_materials_are_found_beside_the_base_games() {
+        let root = tempfile::tempdir().unwrap();
+        let materials = root.path().join("materials");
+        std::fs::create_dir_all(materials.join("creations/addon")).unwrap();
+        let base = materials.join("materialsbeta.cdb");
+        let (rock, tire): (&[(u32, &str)], &[(u32, &str)]) = (&[(0, "textures/rock_color.dds")], &[(0, "textures/tire_color.dds")]);
+        std::fs::write(&base, crate::synthetic::synthetic_cdb(&[("materials/a/rock.mat", rock)])).unwrap();
+        std::fs::write(
+            materials.join("creations/addon/materialsbeta.cdb"),
+            crate::synthetic::synthetic_cdb(&[("materials/a/rock.mat", tire), ("materials/b/tire.mat", tire)]),
+        )
+        .unwrap();
+        let textures = |mat: &str| sf_mat_bake::material_textures(&project_material(&base, mat).unwrap()).collect::<Vec<_>>();
+        assert!(textures("Materials/b/Tire.mat").iter().any(|texture| texture.contains("tire_color")));
+        assert!(textures("materials/a/rock.mat").iter().all(|texture| texture.contains("rock_color")));
     }
 
     #[test]

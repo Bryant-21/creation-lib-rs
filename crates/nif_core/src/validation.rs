@@ -1297,6 +1297,7 @@ fn normalize_animation_metadata(nif: &mut NifFile, report: &mut SanitizeReport) 
             sequence.set_field("Controlled Blocks", NifValue::Array(entries));
         }
 
+        let root_controlled = controlled_targets.remove(&0);
         let target_ids = controlled_targets.into_iter().collect::<Vec<_>>();
         if let Some(palette_id) = nif
             .blocks
@@ -1337,10 +1338,7 @@ fn normalize_animation_metadata(nif: &mut NifFile, report: &mut SanitizeReport) 
                 .map(ref_scalars)
                 .unwrap_or_default();
             if !sparse_extra_targets_cover_expected(&current, &target_ids) {
-                let targets = target_ids
-                    .iter()
-                    .map(|target| NifValue::Ref(*target as i32))
-                    .collect::<Vec<_>>();
+                let targets = extra_target_list(root_controlled, &target_ids);
                 let differs = nif
                     .get_block(multitarget_id)
                     .and_then(|block| block.get_field("Extra Targets"))
@@ -1402,6 +1400,17 @@ fn controlled_block_target(
         .unwrap_or(bytes.len());
     let name = std::str::from_utf8(&bytes[..length]).ok()?;
     names.get(name).copied()
+}
+
+/// The engine swaps a model's root node for another object on load and frees the original, so a
+/// listed root is written to after it is gone. An empty slot stands in for it.
+pub(crate) fn extra_target_list(root_controlled: bool, target_ids: &[usize]) -> Vec<NifValue> {
+    root_controlled
+        .then_some(-1)
+        .into_iter()
+        .chain(target_ids.iter().map(|target| *target as i32))
+        .map(NifValue::Ref)
+        .collect()
 }
 
 fn sparse_extra_targets_cover_expected(current: &[i32], expected: &[usize]) -> bool {
@@ -2975,6 +2984,7 @@ fn audit_animation_metadata_alignment(
             }
         }
 
+        let root_controlled = controlled_targets.remove(&0);
         let target_ids = controlled_targets.into_iter().collect::<Vec<_>>();
         // Vanilla FO4 palettes list every node but the root in hash order, and some omit a controlled name.
         if let Some(palette) = nif
@@ -3020,10 +3030,7 @@ fn audit_animation_metadata_alignment(
         if sparse_extra_targets_cover_expected(&current, &target_ids) {
             continue;
         }
-        let expected = target_ids
-            .iter()
-            .map(|target| NifValue::Ref(*target as i32))
-            .collect::<Vec<_>>();
+        let expected = extra_target_list(root_controlled, &target_ids);
         if multitarget.get_field("Extra Targets") != Some(&NifValue::Array(expected)) {
             findings.push(finding(
                 "error",
@@ -6665,9 +6672,10 @@ mod tests {
                 controlled("B", -1),
                 controlled("Missing", interpolator as i32),
                 controlled("A", -1),
+                controlled("Root", -1),
             ]),
         );
-        nif.blocks[sequence].set_field("Num Controlled Blocks", NifValue::UInt(3));
+        nif.blocks[sequence].set_field("Num Controlled Blocks", NifValue::UInt(4));
         nif.blocks[sequence].set_field("Accum Root Name", NifValue::String("Wrong".to_string()));
         let manager = nif.add_block("NiControllerManager", None);
         nif.blocks[manager].set_field("Target", NifValue::Ref(0));
@@ -6697,7 +6705,7 @@ mod tests {
             .filter_map(|entry| nested_value(Some(entry), "Node Name"))
             .filter_map(value_string)
             .collect::<Vec<_>>();
-        assert_eq!(names, ["A", "B"]);
+        assert_eq!(names, ["Root", "A", "B"]);
         assert_eq!(
             string_field(sequence, "Accum Root Name").as_deref(),
             Some("Root")
@@ -6723,7 +6731,10 @@ mod tests {
             .iter()
             .find(|block| block.type_name == "NiMultiTargetTransformController")
             .unwrap();
-        assert_eq!(value_array(multitarget.get_field("Extra Targets")).len(), 2);
+        assert_eq!(
+            ref_scalars(multitarget.get_field("Extra Targets").unwrap()),
+            [-1, node_a as i32, node_b as i32]
+        );
     }
 
     #[test]

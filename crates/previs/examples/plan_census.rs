@@ -54,6 +54,7 @@ fn main() {
         interiors: true,
         accept_reference_layer: false,
         small_model_cull: false,
+        outdoor_gates: false,
         solve_into: std::env::var_os("SOLVE_INTO").map(PathBuf::from),
         keep_scenes: false,
         interior_cdx_only: false,

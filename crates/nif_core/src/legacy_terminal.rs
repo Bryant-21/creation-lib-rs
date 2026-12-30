@@ -98,10 +98,11 @@ pub fn furniture_marker(model: &str) -> (TerminalPose, [f32; 4]) {
 }
 
 /// Source models a TERM uses that get the screen: the terminals, plus the consoles TERMs borrow.
+/// Camp McCarran's "terminals" are the airport's buildings.
 pub fn is_legacy_terminal_model(path: &str) -> bool {
     let stem = model_stem(path);
     let stem = stem.as_str();
-    (stem.contains("terminal") && !stem.contains("interface"))
+    (stem.contains("terminal") && !stem.contains("interface") && !stem.contains("mccarran"))
         || matches!(stem, "vcontrolpanel04" | "nvdlc03controlpanel04blue" | "mainframe01" | "mainframe01off" | "planetariumcontroldeskcontrols")
 }
 

@@ -4,6 +4,7 @@
 
 use std::hash::Hash;
 
+use esp_authoring_core::plugin_runtime::record_form_ids;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -130,11 +131,15 @@ pub fn base_block(base: &RecordRef, fields: &Subrecords) -> Option<&'static str>
     })
 }
 
+#[derive(Default)]
 pub struct Eligibility<Id> {
     pub lod_link: Option<Id>,
     /// References another reference links to by a keyword other than
     /// MultirefLOD, from any plugin.
     pub linked: FxHashSet<Id>,
+    /// Every form a script property of any plugin names. A merged reference has no 3D of its own, so a script that
+    /// disables, moves or retextures one changes nothing the player sees or walks into.
+    pub scripted: FxHashSet<Id>,
     /// STAT/SCOL bases a COBJ builds, directly or through a FLST (movable,
     /// storable or scrappable in workshop mode), with the plugins whose
     /// COBJ/FLST copies say so.
@@ -155,19 +160,21 @@ impl<Id: Copy + Eq + Hash + Send + Sync> Eligibility<Id> {
             })?;
             space.id(p, keyword.form_id)
         });
-        let per_plugin: Vec<(FxHashSet<Id>, Vec<(Place<Id>, usize)>)> = (0..plugins.len())
+        let per_plugin: Vec<(FxHashSet<Id>, FxHashSet<Id>, Vec<(Place<Id>, usize)>)> = (0..plugins.len())
             .into_par_iter()
-            .map(|p| (linked_in(space, p, lod_link), workshop_refs_in(space, p, workshop_keyword)))
+            .map(|p| (linked_in(space, p, lod_link), scripted_in(space, p), workshop_refs_in(space, p, workshop_keyword)))
             .collect();
         let mut linked = FxHashSet::default();
+        let mut scripted = FxHashSet::default();
         let mut workshops: FxHashMap<Place<Id>, FxHashSet<usize>> = FxHashMap::default();
-        for (targets, sites) in per_plugin {
+        for (targets, named, sites) in per_plugin {
             linked.extend(targets);
+            scripted.extend(named);
             for (place, p) in sites {
                 workshops.entry(place).or_default().insert(p);
             }
         }
-        Self { lod_link, linked, recipes: recipes(space), workshops }
+        Self { lod_link, linked, scripted, recipes: recipes(space), workshops }
     }
 
     pub fn is_lod_link(&self, keyword: Option<Id>) -> bool {
@@ -209,6 +216,33 @@ fn linked_in<S: FormSpace>(space: &S, p: usize, lod_link: Option<S::Id>) -> FxHa
         }
     }
     targets
+}
+
+fn scripted_in<S: FormSpace>(space: &S, p: usize) -> FxHashSet<S::Id> {
+    let plugin = &space.plugins()[p];
+    plugin
+        .record_order
+        .par_iter()
+        .filter_map(|&id| plugin.record(id))
+        // Never scripted, and most of a plugin.
+        .filter(|record| !matches!(&record.signature, b"CELL" | b"LAND" | b"NAVM"))
+        .filter_map(|record| {
+            let fields = plugin.subrecords_at(&record).ok()?;
+            let scripts = fields.first(b"VMAD")?;
+            // The record's signature picks the fragment layout; the FormID stays 0 so that only the scripts' own come back.
+            let mut raw = record.signature.to_vec();
+            raw.extend((16 + scripts.len() as u32).to_le_bytes());
+            raw.extend([0; 12]);
+            raw.extend([131, 0, 0, 0]);
+            raw.extend(b"XXXX\x04\0");
+            raw.extend((scripts.len() as u32).to_le_bytes());
+            raw.extend(b"VMAD\0\0");
+            raw.extend(scripts);
+            record_form_ids(&raw, "fo4").ok()
+        })
+        .flatten_iter()
+        .filter_map(|raw| space.id(p, raw))
+        .collect()
 }
 
 fn workshop_refs_in<S: FormSpace>(space: &S, p: usize, keyword: Option<S::Id>) -> Vec<(Place<S::Id>, usize)> {
@@ -347,6 +381,29 @@ pub(crate) mod tests {
         assert!(!rules.workshop_owned(global_id(0, 0x300), Place::Exterior(world, 3, 0)), "out of the workshop's reach");
         assert!(!rules.workshop_owned(global_id(0, 0x302), Place::Exterior(world, 0, 0)), "a deleted recipe builds nothing");
         assert_eq!(rules.lod_link, Some(global_id(0, MULTIREF_LOD_KEYWORD)));
+    }
+
+    #[test]
+    fn a_reference_a_script_property_names_is_scripted() {
+        let text = |value: &[u8]| [&(value.len() as u16).to_le_bytes()[..], value].concat();
+        let vmad = [
+            &[6, 0, 2, 0, 1, 0][..],
+            &text(b"GateScript"),
+            &[0, 1, 0],
+            &text(b"Gate"),
+            &[1, 1, 0, 0, 0xFF, 0xFF],
+            &0x640u32.to_le_bytes(),
+        ]
+        .concat();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = [
+            master().write(dir.path(), "Fallout4.esm"),
+            PluginBuilder::new(0, &["Fallout4.esm"])
+                .push(top(b"QUST", &[record(b"ACTI", 0x0100_0800, 0, 0, &[subrecord(b"VMAD", &vmad), subrecord(b"SNAM", &0x641u32.to_le_bytes())])]))
+                .write(dir.path(), "Gate.esp"),
+        ];
+        let rules = Eligibility::build(&LoadOrderIndex::open(&paths).unwrap());
+        assert_eq!(rules.scripted, [global_id(0, 0x640)].into_iter().collect());
     }
 
     #[test]

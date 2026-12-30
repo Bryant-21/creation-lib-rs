@@ -1,6 +1,6 @@
 use crate::{
     FileFormat, Reader as _, fo4,
-    incremental::DirectPackStats,
+    incremental::{DirectPackStats, io_at},
     pack::{self, PackEntrySpec},
     tes4,
 };
@@ -857,7 +857,7 @@ fn archive_member_list(path: &Path) -> PackResult<Vec<String>> {
     if !path.is_file() {
         return Ok(Vec::new());
     }
-    let mut file = fs::File::open(path).map_err(|err| err.to_string())?;
+    let mut file = fs::File::open(path).map_err(io_at("open", path))?;
     let Some(format) = crate::guess_format(&mut file) else {
         return Ok(Vec::new());
     };
@@ -894,10 +894,10 @@ pub fn write_reference_manifest(archive: &Path, manifest_path: &Path) -> PackRes
         return Ok(None);
     }
     if let Some(parent) = manifest_path.parent() {
-        fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+        fs::create_dir_all(parent).map_err(io_at("manifest dir", parent))?;
     }
     let json = Value::Array(members.into_iter().map(Value::String).collect());
-    fs::write(manifest_path, json.to_string()).map_err(|err| err.to_string())?;
+    fs::write(manifest_path, json.to_string()).map_err(io_at("manifest write", manifest_path))?;
     Ok(Some(manifest_path.to_path_buf()))
 }
 

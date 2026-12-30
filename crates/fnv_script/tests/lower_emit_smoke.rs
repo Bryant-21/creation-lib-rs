@@ -417,7 +417,7 @@ fn get_is_id_on_a_reference_subject_reads_its_base_object() {
     let mut actor = ctx_for(map, "Actor");
     actor.target.insert_symbol("SE38Item1", SymbolMetadata::new("SE38Item1", "Book"));
     let psc = emit_psc(&lower(&parse_script("Begin OnLoad\n    if getIsID SE38Item1 == 1\n    endif\nEnd\n").unwrap(), &actor).unwrap());
-    assert!(psc.contains("(SE38Item1 == Self)"), "the actor case keeps the shared template: {psc}");
+    assert!(psc.contains("(Self.GetActorBase() == SE38Item1)"), "{psc}");
 }
 
 /// TFChapter4Quest05: other scripts set `playonce` (a `ref` the quest only sets to numbers) with `0`, which must stay a number.

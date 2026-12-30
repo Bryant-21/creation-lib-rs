@@ -36,7 +36,7 @@ const NAMED_GROUP_BLOCKS: [&str; 7] = [
     "BSPackedCombinedSharedGeomDataExtra",
     "NiAlphaProperty",
 ];
-const MAX_BUCKET_VERTICES: u32 = 0xFFFE;
+pub(crate) const MAX_BUCKET_VERTICES: u32 = 0xFFFE;
 const BASE_FLAG_HIDE_FROM_LOCAL_MAP: u32 = 0x200;
 /// A model with this BSXFlags bit keeps its collision cloned even when static.
 const BSX_KEEPS_COLLISION_CLONED: u64 = 0x40;
@@ -94,28 +94,37 @@ pub struct CollisionNode {
     pub name: Option<String>,
     pub local: Transform,
     pub body_id: u64,
+    /// Index into [`Collision::systems`].
+    pub system: usize,
 }
 
-/// Source collision: every collision node shares one `bhkPhysicsSystem`.
-/// CK merges a static system into the cell's `_Physics.NIF`; any other is
+/// Source collision: its nodes and the `bhkPhysicsSystem`s they point at (one in Fallout 4's own models, one per
+/// node in most converted ones).
+/// CK merges static systems into the cell's `_Physics.NIF`; any other is
 /// cloned under the group's `HavokRoot` with its packfile copied unchanged.
 pub struct Collision {
     pub nodes: Vec<CollisionNode>,
-    pub physics_block: usize,
-    pub flags: u64,
-    pub packfile: Vec<u8>,
-    scaled_words: OnceLock<std::result::Result<Vec<u32>, String>>,
-    /// The system as `GenerateCombinedShape` consumes it, when it is merged:
-    /// the bodies at each collision node (by index), in body order. A static
-    /// system outside the reproduced shapes stays cloned.
+    pub systems: Vec<PhysicsSystem>,
+    /// The systems as `GenerateCombinedShape` consumes them, when they are merged:
+    /// the bodies at each collision node (by index), in body order. When one is not static or
+    /// is outside the reproduced shapes, all stay cloned.
     pub merged: Option<Vec<(usize, Arc<PrecombineSource>)>>,
 }
 
 impl Collision {
     pub fn unscalable(&self) -> Option<&str> {
-        self.scaled_words().err()
+        self.systems.iter().find_map(|system| system.scaled_words().err())
     }
+}
 
+pub struct PhysicsSystem {
+    pub block: usize,
+    pub flags: u64,
+    pub packfile: Vec<u8>,
+    scaled_words: OnceLock<std::result::Result<Vec<u32>, String>>,
+}
+
+impl PhysicsSystem {
     fn scaled_words(&self) -> std::result::Result<&[u32], &str> {
         match self.scaled_words.get_or_init(|| collision_scale::scaled_words(&self.packfile).map_err(|e| e.to_string())) {
             Ok(words) => Ok(words),
@@ -248,7 +257,7 @@ fn collision_of(nif: &NifFile) -> Result<Option<Collision>> {
     }
     let root = nif.header.footer_roots.first().copied().unwrap_or(0).max(0) as usize;
     let mut nodes = Vec::new();
-    let mut physics = None;
+    let mut physics: Vec<usize> = Vec::new();
     let mut visited = FxHashSet::default();
     let mut stack = vec![(root, Transform::IDENTITY)];
     while let Some((id, parent)) = stack.pop() {
@@ -271,13 +280,15 @@ fn collision_of(nif: &NifFile) -> Result<Option<Collision>> {
             {
                 return Err(PrevisError::unsupported("collision object layout is not yet supported"));
             }
-            if *physics.get_or_insert(data as usize) != data as usize {
-                return Err(PrevisError::unsupported("collision across several physics systems is not yet supported"));
-            }
+            let system = physics.iter().position(|&block| block == data as usize).unwrap_or_else(|| {
+                physics.push(data as usize);
+                physics.len() - 1
+            });
             nodes.push(CollisionNode {
                 name: (id != root).then(|| block_name(block).to_string()),
                 local,
                 body_id: integer(collision, "Body ID")? as u64,
+                system,
             });
         }
         for child in children_of(block).into_iter().rev() {
@@ -287,33 +298,42 @@ fn collision_of(nif: &NifFile) -> Result<Option<Collision>> {
     if nodes.len() != objects {
         return Err(PrevisError::unsupported("collision object outside the scene graph"));
     }
-    let physics_block = physics.unwrap();
-    let packfile = binary_data(&nif.blocks[physics_block])
-        .ok_or_else(|| PrevisError::invalid("bhkPhysicsSystem has no packfile"))?;
-    let classes =
-        packfile_classes(&packfile).ok_or_else(|| PrevisError::invalid("bhkPhysicsSystem packfile is unreadable"))?;
+    let systems = physics
+        .into_iter()
+        .map(|block| {
+            let packfile =
+                binary_data(&nif.blocks[block]).ok_or_else(|| PrevisError::invalid("bhkPhysicsSystem has no packfile"))?;
+            let classes =
+                packfile_classes(&packfile).ok_or_else(|| PrevisError::invalid("bhkPhysicsSystem packfile is unreadable"))?;
+            Ok(PhysicsSystem { block, flags: clone_collision_flags(&classes), packfile, scaled_words: OnceLock::new() })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let bsx_flags = nif.blocks.iter().find(|b| b.type_name == "BSXFlags").map_or(Ok(0), |b| integer(b, "Integer Data"))?;
-    let merged = (bsx_flags & BSX_KEEPS_COLLISION_CLONED == 0 && is_static_layer_one_system(&packfile).unwrap_or(false))
-        .then(|| parse_precombine_source(&packfile).ok())
-        .flatten()
-        .and_then(|source| bodies_by_node(source, &nodes));
-    Ok(Some(Collision {
-        nodes,
-        physics_block,
-        flags: clone_collision_flags(&classes),
-        packfile,
-        scaled_words: OnceLock::new(),
-        merged,
-    }))
+    let merged = if bsx_flags & BSX_KEEPS_COLLISION_CLONED == 0 { merged_bodies(&systems, &nodes) } else { None };
+    Ok(Some(Collision { nodes, systems, merged }))
+}
+
+fn merged_bodies(systems: &[PhysicsSystem], nodes: &[CollisionNode]) -> Option<Vec<(usize, Arc<PrecombineSource>)>> {
+    let mut merged = Vec::new();
+    for (index, system) in systems.iter().enumerate() {
+        if !is_static_layer_one_system(&system.packfile).unwrap_or(false) {
+            return None;
+        }
+        let own: Vec<usize> = (0..nodes.len()).filter(|&n| nodes[n].system == index).collect();
+        let body_ids: Vec<u64> = own.iter().map(|&n| nodes[n].body_id).collect();
+        let bodies = bodies_by_node(parse_precombine_source(&system.packfile).ok()?, &body_ids)?;
+        merged.extend(bodies.into_iter().map(|(node, bodies)| (own[node], bodies)));
+    }
+    Some(merged)
 }
 
 /// A single collision node carries every body; several nodes each carry the
 /// body their collision object names, and every body needs its own node.
-fn bodies_by_node(source: PrecombineSource, nodes: &[CollisionNode]) -> Option<Vec<(usize, Arc<PrecombineSource>)>> {
-    if nodes.len() == 1 {
+fn bodies_by_node(source: PrecombineSource, node_bodies: &[u64]) -> Option<Vec<(usize, Arc<PrecombineSource>)>> {
+    if node_bodies.len() == 1 {
         return Some(vec![(0, Arc::new(source))]);
     }
-    if nodes.len() != source.bodies.len() {
+    if node_bodies.len() != source.bodies.len() {
         return None;
     }
     let fits_combined_shape = source.fits_combined_shape;
@@ -322,7 +342,7 @@ fn bodies_by_node(source: PrecombineSource, nodes: &[CollisionNode]) -> Option<V
         .into_iter()
         .enumerate()
         .map(|(index, body)| {
-            let node = nodes.iter().position(|n| n.body_id == index as u64)?;
+            let node = node_bodies.iter().position(|&body| body == index as u64)?;
             Some((node, Arc::new(PrecombineSource { bodies: vec![body], fits_combined_shape })))
         })
         .collect()
@@ -502,7 +522,7 @@ impl SourceModel {
         let shader_blocks: FxHashSet<usize> = shapes.iter().map(|s| s.shader_block).collect();
         let mut kept: Vec<usize> = shapes.iter().flat_map(|s| [Some(s.shader_block), s.alpha_block]).flatten().collect();
         kept.extend(shapes.iter().flat_map(|s| s.extra_data_blocks.iter().copied()));
-        kept.extend(collision.as_ref().map(|c| c.physics_block));
+        kept.extend(collision.iter().flat_map(|c| c.systems.iter().map(|s| s.block)));
         kept.sort_unstable();
         kept.dedup();
         let blocks = kept
@@ -551,20 +571,25 @@ pub struct GroupRequest<'a> {
 }
 
 #[derive(Clone)]
-struct Row<'a> {
-    source_index: usize,
-    shape: &'a RetainedShape,
-    shader: ExpandedShader,
-    alpha: Option<Alpha>,
-    instances: Vec<Transform>,
-    data_offset: u32,
-    leaf: Option<(f32, f32)>,
+pub(crate) struct Row<'a> {
+    pub source_index: usize,
+    pub model: &'a SourceModel,
+    pub shape: &'a RetainedShape,
+    pub shader: ExpandedShader,
+    pub alpha: Option<Alpha>,
+    pub instances: Vec<Transform>,
+    pub data_offset: u32,
+    pub leaf: Option<(f32, f32)>,
 }
+
+/// The rows one combined shape is written from.
+pub(crate) type Bucket<'a> = Vec<Row<'a>>;
+pub(crate) type RowKey = (u64, u32, u64, Option<[u32; 6]>, Option<(u32, u32)>);
 
 impl Row<'_> {
     /// CK 1.11.240 output shares a bucket between BSTriShape and
     /// BSMeshLODTriShape rows, so the shape type is not part of the key.
-    fn key(&self) -> (u64, u32, u64, Option<[u32; 6]>, Option<(u32, u32)>) {
+    pub fn key(&self) -> RowKey {
         let flags = (self.shader.flags1 as u64 | ((self.shader.flags2 as u64) << 32)) & !0x0000_0200_0000_0000;
         (
             self.shape.vertex_desc,
@@ -591,8 +616,8 @@ fn combined_alpha(material: AlphaSource, source: Option<Alpha>) -> Option<Alpha>
     }
 }
 
-fn buckets<'a>(rows: &[Row<'a>]) -> Result<Vec<Vec<Row<'a>>>> {
-    let mut buckets: Vec<Vec<Row<'a>>> = Vec::new();
+fn buckets<'a>(rows: &[Row<'a>]) -> Result<Vec<Bucket<'a>>> {
+    let mut buckets: Vec<Bucket<'a>> = Vec::new();
     for row in rows {
         let key = row.key();
         let source_vertices = row.shape.vertex_count;
@@ -865,11 +890,16 @@ pub fn build_group(request: &GroupRequest) -> Result<Vec<u8>> {
 }
 
 pub(crate) fn build_group_inspected<T>(request: &GroupRequest, inspect: impl FnOnce(&NifFile) -> T) -> Result<(Vec<u8>, T)> {
-    if request.sources.is_empty() {
+    write_group(request, &group_buckets(&request.sources, 0)?, inspect)
+}
+
+/// `first_source` numbers the sources, so that rows of different groups stay apart when they share a shape.
+pub(crate) fn group_buckets<'a>(sources: &[GroupSource<'a>], first_source: usize) -> Result<Vec<Bucket<'a>>> {
+    if sources.is_empty() {
         return Err(PrevisError::invalid("a group requires at least one source"));
     }
     let mut rows = Vec::new();
-    for (source_index, source) in request.sources.iter().enumerate() {
+    for (source_index, source) in (first_source..).zip(sources) {
         if source.instances.is_empty() || source.data_offsets.len() != source.model.shapes.len() {
             return Err(PrevisError::invalid("group source has no instances or mismatched offsets"));
         }
@@ -882,6 +912,7 @@ pub(crate) fn build_group_inspected<T>(request: &GroupRequest, inspect: impl FnO
             let alpha = combined_alpha(expanded.alpha, shape.source_alpha);
             rows.push(Row {
                 source_index,
+                model: source.model,
                 shape,
                 shader: expanded,
                 alpha,
@@ -891,7 +922,10 @@ pub(crate) fn build_group_inspected<T>(request: &GroupRequest, inspect: impl FnO
             });
         }
     }
-    let buckets = buckets(&rows)?;
+    buckets(&rows)
+}
+
+pub(crate) fn write_group<T>(request: &GroupRequest, buckets: &[Bucket], inspect: impl FnOnce(&NifFile) -> T) -> Result<(Vec<u8>, T)> {
     let has_lod = buckets.iter().flatten().any(|r| r.shape.lod_sizes.is_some());
     let filename_hash = crc::geometry_filename_hash(&request.psg_file_name);
 
@@ -934,10 +968,10 @@ pub(crate) fn build_group_inspected<T>(request: &GroupRequest, inspect: impl FnO
 
     let mut lod_specs = Vec::new();
     let mut texture_sets: Vec<((usize, usize), usize)> = Vec::new();
-    for bucket in &buckets {
+    for bucket in buckets {
         let first = &bucket[0];
         let spec = bucket_spec(bucket, filename_hash)?;
-        let model = request.sources[first.source_index].model;
+        let model = first.model;
         let target_shape = add_node(&mut nif, &spec.shape_type, spec.shape);
         attach_child(&mut nif, render, target_shape);
         let target_packed = add_node(&mut nif, "BSPackedCombinedSharedGeomDataExtra", spec.packed);
@@ -1019,8 +1053,8 @@ pub(crate) fn build_group_inspected<T>(request: &GroupRequest, inspect: impl FnO
 }
 
 /// Retail layout: one `HavokRoot` holding, per placed instance, a flat node
-/// for every source collision node at its world transform, all sharing one
-/// copy of the source physics system.
+/// for every source collision node at its world transform, the nodes of a
+/// source physics system sharing one copy of it.
 fn attach_collision_clones(nif: &mut NifFile, sources: &[GroupSource]) -> Result<()> {
     let havok_root = add_node(
         nif,
@@ -1034,25 +1068,11 @@ fn attach_collision_clones(nif: &mut NifFile, sources: &[GroupSource]) -> Result
     attach_child(nif, 0, havok_root);
     for source in sources {
         let Some(collision) = source.model.collision.as_ref().filter(|_| !source.merges_collision) else { continue };
-        let mut scaled: Vec<(u32, NifValue)> = Vec::new();
+        let mut scaled: Vec<((u32, usize), NifValue)> = Vec::new();
         for instance in &source.instances {
-            let binary = if instance.scale == 1.0 {
-                None
-            } else {
-                let key = instance.scale.to_bits();
-                if let Some((_, value)) = scaled.iter().find(|(k, _)| *k == key) {
-                    Some(value.clone())
-                } else {
-                    let words = collision.scaled_words().map_err(PrevisError::unsupported)?;
-                    let blob = collision_scale::scale_words(&collision.packfile, words, instance.scale)
-                        .map_err(|e| e.with_context(&source.model.path))?;
-                    let value = binary_data_value(&blob);
-                    scaled.push((key, value.clone()));
-                    Some(value)
-                }
-            };
-            let mut physics = None;
+            let mut copies: Vec<Option<usize>> = vec![None; collision.systems.len()];
             for node in &collision.nodes {
+                let system = &collision.systems[node.system];
                 let name = node.name.clone().unwrap_or_else(|| format!("CLONE {}", source.editor_id));
                 let target = add_node(
                     nif,
@@ -1075,16 +1095,34 @@ fn attach_collision_clones(nif: &mut NifFile, sources: &[GroupSource]) -> Result
                     "bhkNPCollisionObject",
                     map(vec![
                         ("Target", NifValue::Ref(target as i32)),
-                        ("Flags", u(collision.flags)),
+                        ("Flags", u(system.flags)),
                         ("Body ID", u(node.body_id)),
                     ]),
                 );
-                let data = *physics.get_or_insert_with(|| {
-                    let id = copy_block(nif, source.model.block(collision.physics_block));
-                    let value = binary.clone().unwrap_or_else(|| binary_data_value(&collision.packfile));
-                    nif.blocks[id].set_field("Binary Data", value);
-                    id
-                });
+                let data = match copies[node.system] {
+                    Some(id) => id,
+                    None => {
+                        let value = if instance.scale == 1.0 {
+                            binary_data_value(&system.packfile)
+                        } else {
+                            let key = (instance.scale.to_bits(), node.system);
+                            match scaled.iter().find(|(k, _)| *k == key) {
+                                Some((_, value)) => value.clone(),
+                                None => {
+                                    let words = system.scaled_words().map_err(PrevisError::unsupported)?;
+                                    let blob = collision_scale::scale_words(&system.packfile, words, instance.scale)
+                                        .map_err(|e| e.with_context(&source.model.path))?;
+                                    let value = binary_data_value(&blob);
+                                    scaled.push((key, value.clone()));
+                                    value
+                                }
+                            }
+                        };
+                        let id = copy_block(nif, source.model.block(system.block));
+                        nif.blocks[id].set_field("Binary Data", value);
+                        *copies[node.system].insert(id)
+                    }
+                };
                 set_fields(nif, object, map(vec![("Data", NifValue::Ref(data as i32))]));
                 set_fields(nif, target, map(vec![("Collision Object", NifValue::Ref(object as i32))]));
             }
@@ -1242,7 +1280,7 @@ fn canonicalize(data: Vec<u8>, root_name: &str, export_info: &[u8]) -> Result<Ve
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn packfile(classes: &[&str]) -> Vec<u8> {
@@ -1300,8 +1338,7 @@ mod tests {
         with_collision(&mut nif, helper, physics, 1);
 
         let collision = collision_of(&nif).unwrap().unwrap();
-        assert_eq!(collision.physics_block, physics);
-        assert_eq!(collision.flags, 0x88);
+        assert_eq!((collision.systems.len(), collision.systems[0].block, collision.systems[0].flags), (1, physics, 0x88));
         let nodes: Vec<_> = collision.nodes.iter().map(|n| (n.name.clone(), n.local.translation, n.body_id)).collect();
         assert_eq!(nodes, [(None, [0.0; 3], 0), (Some("C_Help".into()), [1.0, 2.0, 3.0], 1)]);
     }
@@ -1426,7 +1463,7 @@ mod tests {
                 scale: 0.83,
             };
             let row = Row {
-                source_index: 0, shape: &model.shapes[0], shader: ExpandedShader::clone(&model.shapes[0].shader),
+                source_index: 0, model: &model, shape: &model.shapes[0], shader: ExpandedShader::clone(&model.shapes[0].shader),
                 alpha: None, instances: vec![placement], data_offset: 0, leaf: None,
             };
             let spec = bucket_spec(&[row], 0).unwrap();
@@ -1450,7 +1487,11 @@ mod tests {
         assert_eq!(combined_alpha(AlphaSource::Source, Some(alpha(0x10ED, 30))), Some(alpha(0x10ED, 30)));
     }
 
-    fn retained(vertex_count: u32, triangle_count: u32, lod_sizes: Option<[u32; 3]>) -> RetainedShape {
+    pub(crate) fn empty_model() -> SourceModel {
+        SourceModel { path: String::new(), blocks: Vec::new(), bound_rows: Vec::new(), shapes: Vec::new(), collision: None }
+    }
+
+    pub(crate) fn retained(vertex_count: u32, triangle_count: u32, lod_sizes: Option<[u32; 3]>) -> RetainedShape {
         RetainedShape {
             block: 0,
             vertex_desc: 0x0001_B000_0043_0205,
@@ -1473,6 +1514,7 @@ mod tests {
                 material_crc32: 7,
                 alpha: AlphaSource::Source,
                 grayscale: 1.0,
+                non_occluder: false,
             }),
             alpha_block: None,
             source_alpha: None,
@@ -1483,9 +1525,11 @@ mod tests {
     fn plain_rows_join_a_lod_bucket_in_lod0() {
         let lod = retained(80, 88, Some([0, 0, 88]));
         let plain = retained(120, 132, None);
-        fn row(shape: &RetainedShape, count: usize) -> Row<'_> {
+        let model = empty_model();
+        fn row<'a>(model: &'a SourceModel, shape: &'a RetainedShape, count: usize) -> Row<'a> {
             Row {
                 source_index: 0,
+                model,
                 shape,
                 shader: ExpandedShader::clone(&shape.shader),
                 alpha: None,
@@ -1494,7 +1538,7 @@ mod tests {
                 leaf: None,
             }
         }
-        let buckets = buckets(&[row(&lod, 2), row(&plain, 1)]).unwrap();
+        let buckets = buckets(&[row(&model, &lod, 2), row(&model, &plain, 1)]).unwrap();
         assert_eq!(buckets.len(), 1);
         let spec = bucket_spec(&buckets[0], 0).unwrap();
         assert_eq!(spec.shape_type, "BSMeshLODTriShape");
@@ -1505,7 +1549,7 @@ mod tests {
 
     #[test]
     fn static_layer_one_collision_merges_unless_bsx_keeps_it_cloned() {
-        let routed = |collision_filter_info: u32, bsx: u64| {
+        let blob_on_layer = |collision_filter_info: u32| {
             let mesh = crate::havok_mesh::CompressedMesh {
                 sections: vec![crate::havok_mesh::Section {
                     packed_vertices: vec![0, 0x7FF, 0x3FF_FFFF],
@@ -1521,17 +1565,32 @@ mod tests {
                 collision_filter_info,
                 ..crate::havok_mesh::CompressedMesh::empty()
             };
-            let blob = crate::combined_physics::serialize_packfile(&mesh, 8).unwrap();
-            let mut nif = NifFile::new("fo4");
-            let physics = nif.add_block("bhkPhysicsSystem", None);
-            nif.blocks[physics].set_field("Binary Data", binary_data_value(&blob));
-            add_node(&mut nif, "BSXFlags", map(vec![("Name", NifValue::String("BSX".into())), ("Integer Data", u(bsx))]));
-            with_collision(&mut nif, 0, physics, 0);
-            collision_of(&nif).unwrap().unwrap().merged.is_some()
+            crate::combined_physics::serialize_packfile(&mesh, 8).unwrap()
         };
-        assert!(routed(1, 0x82));
-        assert!(!routed(1, 0xC2));
-        assert!(!routed(26, 0x82));
+        let routed = |layers: &[u32], bsx: u64| {
+            let mut nif = NifFile::new("fo4");
+            add_node(&mut nif, "BSXFlags", map(vec![("Name", NifValue::String("BSX".into())), ("Integer Data", u(bsx))]));
+            for (i, &layer) in layers.iter().enumerate() {
+                let physics = nif.add_block("bhkPhysicsSystem", None);
+                nif.blocks[physics].set_field("Binary Data", binary_data_value(&blob_on_layer(layer)));
+                let node = if i == 0 {
+                    0
+                } else {
+                    let node = add_node(&mut nif, "NiNode", map(vec![("Name", NifValue::String(format!("Part{i}").into()))]));
+                    attach_child(&mut nif, 0, node);
+                    node
+                };
+                with_collision(&mut nif, node, physics, 0);
+            }
+            let collision = collision_of(&nif).unwrap().unwrap();
+            assert_eq!(collision.systems.len(), layers.len());
+            collision.merged.is_some()
+        };
+        assert!(routed(&[1], 0x82));
+        assert!(!routed(&[1], 0xC2));
+        assert!(!routed(&[26], 0x82));
+        assert!(routed(&[1, 1], 0x82));
+        assert!(!routed(&[1, 26], 0x82), "one moving part keeps the whole model's collision cloned");
     }
 
     #[test]

@@ -55,9 +55,11 @@ pub(crate) fn decode_cp1252(data: &[u8]) -> String {
     decoded.into_owned()
 }
 
+/// Text with a character Windows-1252 lacks (Japanese, Russian, Polish ...) goes in as UTF-8, which the game reads: the encoder
+/// would write each such character as `&#12473;`.
 pub(crate) fn encode_cp1252(text: &str, null_terminated: bool) -> Vec<u8> {
-    let (encoded, _, _) = WINDOWS_1252.encode(text);
-    let mut out = encoded.into_owned();
+    let (encoded, _, unmappable) = WINDOWS_1252.encode(text);
+    let mut out = if unmappable { text.as_bytes().to_vec() } else { encoded.into_owned() };
     if null_terminated {
         out.push(0);
     }

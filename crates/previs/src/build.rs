@@ -17,6 +17,7 @@ use crate::error::{PrevisError, Result};
 use crate::generation::GenerationSummary;
 use crate::patch::{self, IntoPluginRequest, PatchRequest, SeedReport, SeedRequest, SkippedCell};
 use crate::precombine_generation::{self, Summary as PrecombineSummary};
+use crate::plugin::{HEADER_SIZE, SubrecordIter};
 use crate::precombine_stage::PrecombineRequest;
 use crate::stage::PlanRequest;
 
@@ -41,6 +42,7 @@ pub struct BuildOptions {
     pub plugin_type: String,
     pub workers: Option<usize>,
     pub small_model_cull: bool,
+    pub outdoor_gates: bool,
     pub date: u16,
 }
 
@@ -78,6 +80,14 @@ fn header_flags(path: &Path) -> Result<u32> {
     let mut header = Vec::with_capacity(12);
     source_vfs::open(path).map_err(io)?.take(12).read_to_end(&mut header).map_err(io)?;
     Ok(if header.len() == 12 { u32::from_le_bytes([header[8], header[9], header[10], header[11]]) } else { 0 })
+}
+
+/// The author every patch of this tool names in its header.
+fn is_our_patch(path: &Path) -> Result<bool> {
+    let data = source_vfs::read(path).map_err(io_error(path))?;
+    let size = data.get(4..8).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
+    let header = data.get(HEADER_SIZE..HEADER_SIZE + size).unwrap_or_default();
+    Ok(SubrecordIter::new(header).any(|(signature, value)| &signature == b"CNAM" && value == patch::PATCH_AUTHOR))
 }
 
 fn extension_is(path: &Path, extensions: &[&str]) -> bool {
@@ -281,6 +291,8 @@ pub fn build_patch(
             single_cdx: true,
             cells: Some(rebuild),
             skip_own_cells: Vec::new(),
+            join_exterior_shapes: true,
+            share_exterior_shadows: false,
         };
         let (summary, index) = pool().install(|| -> Result<_> {
             let prepared = precombine_generation::prepare(
@@ -311,6 +323,7 @@ pub fn build_patch(
         "interiors": true,
         "accept_reference_layer": false,
         "small_model_cull": options.small_model_cull,
+        "outdoor_gates": options.outdoor_gates,
         "solve_into": data_dir,
         // The rest of the seed is context: the ring previs reads targets from.
         "cells": seed_ids.iter().map(|(_, id)| id).collect::<Vec<_>>(),
@@ -370,6 +383,18 @@ pub fn build_patch(
         PatchOutcome { cells: written.cells, unchanged: written.unchanged, added_cells: vec![], report }
     };
     stem = Path::new(&patch_name).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    if into_plugin.is_none() {
+        // Loaded beside the new patch, an earlier one of the other type would stamp the same CELLs with files that are gone.
+        let earlier = patch_path.with_extension(if patch_name.to_lowercase().ends_with(".esm") { "esp" } else { "esm" });
+        if source_vfs::is_file(&earlier) {
+            if is_our_patch(&earlier)? {
+                fs::remove_file(&earlier).map_err(io_error(&earlier))?;
+                log(&format!("Removed the earlier {}", file_name(&earlier)));
+            } else {
+                log(&format!("Left {} in place: it is not a patch of this tool", file_name(&earlier)));
+            }
+        }
+    }
     for sidecar in [format!("{stem} - Geometry.csg"), format!("{stem}.cdx")] {
         let (source, target) = (work_dir.join(&sidecar), output_dir.join(&sidecar));
         if source_vfs::is_file(&source) {
@@ -511,6 +536,23 @@ mod tests {
     }
 
     #[test]
+    fn only_patches_of_this_tool_may_be_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = |name: &str, author: &[u8]| {
+            let mut header = Vec::new();
+            crate::metadata::encode_subrecord(&mut header, b"HEDR", &[0; 12]);
+            crate::metadata::encode_subrecord(&mut header, b"CNAM", author);
+            let path = dir.path().join(name);
+            fs::write(&path, [b"TES4".as_slice(), &(header.len() as u32).to_le_bytes(), &[0; 16], &header].concat()).unwrap();
+            path
+        };
+        assert!(is_our_patch(&plugin("Patch.esp", patch::PATCH_AUTHOR)).unwrap());
+        assert!(!is_our_patch(&plugin("Mine.esp", b"Somebody\0")).unwrap());
+        fs::write(dir.path().join("Broken.esp"), b"TES4").unwrap();
+        assert!(!is_our_patch(&dir.path().join("Broken.esp")).unwrap());
+    }
+
+    #[test]
     fn empty_report_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let report = CheckReport { summary: CheckSummary::default(), cells: vec![], clusters: vec![] };
@@ -524,6 +566,7 @@ mod tests {
             plugin_type: "esp".into(),
             workers: Some(1),
             small_model_cull: false,
+            outdoor_gates: false,
             date: 0,
         };
         let error = build_patch(&spec, &report, dir.path(), &options, &|_| {}).err().unwrap();
@@ -588,6 +631,7 @@ mod tests {
             plugin_type: "esp".into(),
             workers: Some(1),
             small_model_cull: false,
+            outdoor_gates: false,
             date: crate::metadata::pack_generation_date(2026, 10, 11).unwrap(),
         };
         build_patch(&spec, &report, &output, &options, &|_| {}).unwrap();

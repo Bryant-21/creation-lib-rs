@@ -6,7 +6,7 @@
 //! place, write the CDX) and writes the report and timing JSON there.
 //!
 //! Args: <plugin> <output data dir> <master dir>... [--loose <dir>...] [--archive-dir <FO4 Data>] [--workers <n>]
-//! [--stamp <work dir>] [--cells <file of decimal or 0x CELL FormIDs, one per line>]
+//! [--stamp <work dir>] [--cells <file of decimal or 0x CELL FormIDs, one per line>] [--no-join] [--shadows]
 use std::path::PathBuf;
 
 use previs_native::precombine_stage::{PrecombineRequest, generate};
@@ -19,6 +19,7 @@ fn main() {
     let mut workers = previs_native::default_workers();
     let mut stamp: Option<PathBuf> = None;
     let mut cells: Option<Vec<u32>> = None;
+    let (mut join, mut shadows) = (true, false);
     let mut mode = "master";
     for arg in args {
         match arg.as_str() {
@@ -27,6 +28,8 @@ fn main() {
             "--workers" => mode = "workers",
             "--stamp" => mode = "stamp",
             "--cells" => mode = "cells",
+            "--no-join" => join = false,
+            "--shadows" => shadows = true,
             _ if mode == "cells" => {
                 let text = std::fs::read_to_string(&arg).unwrap();
                 let parse = |s: &str| match s.strip_prefix("0x") {
@@ -56,7 +59,7 @@ fn main() {
     }
     let started = std::time::Instant::now();
     let pool = previs_native::worker_pool(Some(workers));
-    let request = PrecombineRequest { plugin, master_dirs, loose_roots, archives, output_dir, interior_cdx_only: false, single_cdx: false, cells, read_from: None, skip_own_cells: Vec::new() };
+    let request = PrecombineRequest { plugin, master_dirs, loose_roots, archives, output_dir, interior_cdx_only: false, single_cdx: false, cells, read_from: None, skip_own_cells: Vec::new(), join_exterior_shapes: join, share_exterior_shadows: shadows };
     if let Some(work) = stamp {
         let summary = pool
             .install(|| {

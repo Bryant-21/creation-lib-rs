@@ -24,7 +24,7 @@
 //!
 //! Comparisons, `min`, `max`, `abs`, `floor` and negation are exact; signed
 //! zeros reach only comparisons and `floor`, where they make no difference.
-//! Gate (door) triangles stay on the CPU: they also record which voxels they touch.
+//! Gate (door) triangles stay on the CPU. A target's go through [`hits`], which also says which voxels each touches.
 //!
 //! [`label_blocks`] labels the empty voxels of 8³ blocks for the solve's block
 //! count (`gpu_blocks.wgsl`). That is integer work, so it is exact on any device.
@@ -45,6 +45,8 @@ const TRI_WORDS: usize = 24;
 const WORKGROUP: u64 = 256;
 const MAX_TRIANGLES: usize = 1 << 18;
 const MAX_COLUMNS: u64 = 1 << 26;
+/// Columns per [`hits`] dispatch, a word of output each.
+const MAX_HIT_COLUMNS: u64 = 1 << 22;
 /// Larger voxel boxes are rasterized in Z slabs of at most this many bitset bytes.
 const MAX_SLAB_BYTES: u64 = 64 << 20;
 /// A batch whose voxel box needs a bitset larger than this is split in space.
@@ -54,6 +56,7 @@ struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::ComputePipeline,
+    hits: wgpu::ComputePipeline,
     blocks: wgpu::ComputePipeline,
     adapter: String,
 }
@@ -108,13 +111,15 @@ fn gpu() -> Option<&'static Gpu> {
             label: Some("previs occupancy"),
             source: wgpu::ShaderSource::Wgsl(include_str!("gpu_occupancy.wgsl").into()),
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("previs occupancy"),
-            layout: None,
-            module: &module,
-            entry_point: Some("main"),
-            compilation_options: Default::default(),
-            cache: None,
+        let [pipeline, hits] = ["main", "hits"].map(|entry| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("previs occupancy"),
+                layout: None,
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("previs blocks"),
@@ -134,7 +139,7 @@ fn gpu() -> Option<&'static Gpu> {
                 return None;
             }
         }
-        Some(Gpu { device, queue, pipeline, blocks, adapter: adapter_name })
+        Some(Gpu { device, queue, pipeline, hits, blocks, adapter: adapter_name })
     })
     .as_ref()
 }
@@ -237,6 +242,21 @@ impl Batch {
         }
     }
 
+    /// Splits into runs of at most [`MAX_HIT_COLUMNS`] columns, in order; a larger triangle is a run of its own.
+    pub fn hit_runs(&self) -> Vec<std::ops::Range<usize>> {
+        let mut runs = Vec::new();
+        let (mut start, mut columns) = (0, 0);
+        for (index, r) in self.words.chunks_exact(TRI_WORDS).enumerate() {
+            if index > start && columns + r[20] as u64 > MAX_HIT_COLUMNS {
+                runs.push(start..index);
+                (start, columns) = (index, 0);
+            }
+            columns += r[20] as u64;
+        }
+        runs.push(start..self.len());
+        runs
+    }
+
     fn bounds(&self) -> ([i32; 3], [i32; 3]) {
         self.bounds_of(0..self.len())
     }
@@ -335,6 +355,82 @@ fn rasterize_with(
     }
     let batch = std::mem::take(&mut *batch.lock().unwrap_or_else(|error| error.into_inner()));
     (batch, result)
+}
+
+/// One run of [`Batch::hit_runs`]: which voxels each triangle touches.
+pub(crate) struct Hits {
+    /// Per column, in the triangles' order (`v` then `u`): how far its first voxel lies above the triangle's `lo`,
+    /// shifted by 8, and a mask of the voxels touched from there.
+    pub columns: Vec<u32>,
+    /// Per triangle, nonzero when the CPU must do it instead.
+    pub fallback: Vec<u32>,
+}
+
+/// The voxels the triangles of `run` touch, from the GPU service thread.
+pub(crate) fn hits(batch: &Batch, run: std::ops::Range<usize>, voxel: f32) -> Result<Hits, String> {
+    let words = batch.words[run.start * TRI_WORDS..run.end * TRI_WORDS].to_vec();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    on_gpu_thread(move || {
+        let _ = tx.send(hits_here(&words, voxel));
+    });
+    rx.recv().unwrap_or_else(|_| Err("the GPU task stopped".into()))
+}
+
+fn hits_here(words: &[u32], voxel: f32) -> Result<Hits, String> {
+    let gpu = gpu().ok_or("no GPU adapter")?;
+    let count = words.len() / TRI_WORDS;
+    let mut total = 0u32;
+    let starts: Vec<u32> = words.chunks_exact(TRI_WORDS).map(|r| {
+        total += r[20];
+        total - r[20]
+    }).collect();
+    if u64::from(total) > MAX_HIT_COLUMNS {
+        return Ok(Hits { columns: Vec::new(), fallback: vec![1; count] });
+    }
+    let memory = gpu.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let validation = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let device = &gpu.device;
+    let init = |contents: &[u32], usage| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("previs hits"), contents: bytemuck_u32(contents), usage })
+    };
+    let buffer = |size, usage| device.create_buffer(&wgpu::BufferDescriptor { label: Some("previs hits"), size, usage, mapped_at_creation: false });
+    let mut params = [0u32; 16];
+    params[1..3].copy_from_slice(&[count as u32, total]);
+    params[4..7].copy_from_slice(&[voxel, 1.0 / voxel, voxel * 0.5].map(f32::to_bits));
+    let uniform = init(&params, wgpu::BufferUsages::UNIFORM);
+    let tris = init(words, wgpu::BufferUsages::STORAGE);
+    let starts = init(&starts, wgpu::BufferUsages::STORAGE);
+    let (columns_bytes, flag_bytes) = (u64::from(total) * 4, count as u64 * 4);
+    let output = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC;
+    let (columns, fallback) = (buffer(columns_bytes, output), buffer(flag_bytes, output));
+    let readback = buffer(columns_bytes + flag_bytes, wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+    let resources = [&uniform, &tris, &starts, &columns, &fallback];
+    let entries: Vec<_> =
+        resources.iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
+    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("previs hits"),
+        layout: &gpu.hits.get_bind_group_layout(0),
+        entries: &entries,
+    });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("previs hits") });
+    {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("previs hits"), timestamp_writes: None });
+        pass.set_pipeline(&gpu.hits);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.dispatch_workgroups(u64::from(total).div_ceil(WORKGROUP) as u32, 1, 1);
+    }
+    encoder.copy_buffer_to_buffer(&columns, 0, &readback, 0, columns_bytes);
+    encoder.copy_buffer_to_buffer(&fallback, 0, &readback, columns_bytes, flag_bytes);
+    gpu.queue.submit([encoder.finish()]);
+    let out = read(gpu, &readback, columns_bytes + flag_bytes);
+    for scope in [validation, memory] {
+        if let Some(error) = pollster::block_on(scope.pop()) {
+            return Err(error.to_string());
+        }
+    }
+    let mut columns = out?;
+    let fallback = columns.split_off(total as usize);
+    Ok(Hits { columns, fallback })
 }
 
 /// Each face has a 64-bit open-voxel mask and the single component rank, or a mixed/solid sentinel.

@@ -694,6 +694,13 @@ mod tests {
         sub("VMAD", &data)
     }
 
+    /// Two merged meshes (0xA, 0xB) with one reference each.
+    const MERGED_LIST: [u32; 8] = [2, 4, 0xA, 0xB, 0x0801, 0xA, 0x0802, 0xB];
+
+    fn merged_list(words: [u32; 8]) -> Vec<u8> {
+        sub("XCRI", &words.map(u32::to_le_bytes).concat())
+    }
+
     fn check_errors(name: &str, esp: Vec<u8>) -> Vec<String> {
         issues_of(name, esp, Severity::Error)
     }
@@ -702,7 +709,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mk_check_errors_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        // Base.esm: a package, a persistent and a non-persistent reference, a static.
+        // Base.esm: a package, a persistent and a non-persistent reference, a static, a cell with a merged object list.
         let base = plugin_bytes(
             0x1,
             &[],
@@ -713,6 +720,7 @@ mod tests {
                     record_bytes("REFR", 0x400, 0x0801, &[sub("NAME", &fid(0x0803))]),
                     record_bytes("REFR", 0, 0x0802, &[sub("NAME", &fid(0x0803))]),
                 ]),
+                ("CELL", vec![record_bytes("CELL", 0, 0x0804, &[merged_list(MERGED_LIST)])]),
             ],
         );
         std::fs::write(dir.join("Base.esm"), base).unwrap();
@@ -781,6 +789,24 @@ mod tests {
         let warnings = issues_of("persistent_cell_xlcn", esp, Severity::Warning);
         let flagged = |id: &str| warnings.iter().any(|w| w.contains(id) && w.contains("world persistent cell"));
         assert!(flagged("0x01000921") && !flagged("0x01000922"), "{warnings:#?}");
+    }
+
+    #[test]
+    fn a_copied_merged_object_list_warns_but_a_rebuilt_one_or_dates_alone_do_not() {
+        // The Creation Kit writes the pairs of an unchanged list in another order.
+        let saved_again = merged_list([2, 4, 0xA, 0xB, 0x0802, 0xB, 0x0801, 0xA]);
+        let rebuilt = merged_list([2, 4, 0xB, 0xA, 0x0801, 0xA, 0x0802, 0xB]);
+        for (name, flags, subs, expected) in [
+            ("list_copied", 0, vec![merged_list(MERGED_LIST)], 1),
+            ("list_copied_esm", 0x1, vec![merged_list(MERGED_LIST)], 1),
+            ("list_saved_again", 0, vec![saved_again], 1),
+            ("list_rebuilt", 0, vec![rebuilt], 0),
+            ("list_dates", 0, vec![sub("VISI", &[1, 0]), sub("PCMB", &[1, 0])], 0),
+        ] {
+            let esp = plugin_bytes(flags, &["Base.esm"], &[("CELL", vec![record_bytes("CELL", 0, 0x0804, &subs)])]);
+            let warnings = issues_of(name, esp, Severity::Warning);
+            assert_eq!(warnings.iter().filter(|w| w.contains("merged object list")).count(), expected, "{name}: {warnings:#?}");
+        }
     }
 
     #[test]

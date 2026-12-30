@@ -183,9 +183,9 @@ impl Btd4Writer {
     /// Its cells cannot carry FO76 material selectors or grass semantics.
     pub fn with_external_geometry(header: Btd4Header, spill_path: &Path) -> Result<Self, String> {
         if let Some(parent) = spill_path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("btd4 write: create spill dir: {e}"))?;
+            std::fs::create_dir_all(parent).map_err(|e| format!("btd4 write: create {}: {e}", parent.display()))?;
         }
-        let file = std::fs::File::create(spill_path).map_err(|e| format!("btd4 write: create spill: {e}"))?;
+        let file = std::fs::File::create(spill_path).map_err(|e| format!("btd4 write: create spill {}: {e}", spill_path.display()))?;
         Self::with_sink(header, Vec::new(), ChunkSink::Spill {
             writer: std::io::BufWriter::with_capacity(1 << 20, file), path: spill_path.into(), len: 0,
         })
@@ -196,7 +196,7 @@ impl Btd4Writer {
         crate::raw_terrain::validate_bank(&raw_material_bank)?;
         if let Some(parent) = spill_path.parent() {
             std::fs::create_dir_all(parent)
-                .map_err(|e| format!("btd4 write: create spill dir: {e}"))?;
+                .map_err(|e| format!("btd4 write: create {}: {e}", parent.display()))?;
         }
         let file = std::fs::File::create(spill_path)
             .map_err(|e| format!("btd4 write: create spill {}: {e}", spill_path.display()))?;
@@ -353,11 +353,11 @@ impl Btd4Writer {
 
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
-                .map_err(|e| format!("btd4 write: create parent dir: {e}"))?;
+                .map_err(|e| format!("btd4 write: create {}: {e}", parent.display()))?;
         }
         let partial = partial_output_path(path);
         let result = self.write_output(&partial, &head).and_then(|()| {
-            std::fs::rename(&partial, path).map_err(|e| format!("btd4 write: rename: {e}"))
+            std::fs::rename(&partial, path).map_err(|e| format!("btd4 write: rename to {}: {e}", path.display()))
         });
         if result.is_err() {
             let _ = std::fs::remove_file(&partial);
@@ -368,7 +368,7 @@ impl Btd4Writer {
     }
 
     fn write_output(&mut self, partial: &Path, head: &[u8]) -> Result<(), String> {
-        let file = std::fs::File::create(partial).map_err(|e| format!("btd4 write: {e}"))?;
+        let file = std::fs::File::create(partial).map_err(|e| format!("btd4 write: create {}: {e}", partial.display()))?;
         let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
         out.write_all(head).map_err(|e| format!("btd4 write: {e}"))?;
         match &mut self.sink {
@@ -456,7 +456,7 @@ pub struct Btd4Reader {
 
 impl Btd4Reader {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let data = source_vfs::read(path).map_err(|e| format!("btd4 open: {e}"))?;
+        let data = source_vfs::read(path).map_err(|e| format!("btd4 open {}: {e}", path.display()))?;
         let buf = &data;
         let mut pos = 0usize;
 
@@ -736,7 +736,7 @@ pub fn read_raw_material_bank(path: &Path) -> Result<Vec<u8>, String> {
     let mut buf = Vec::new();
     source_vfs::open(path)
         .and_then(|file| file.take(PREFIX).read_to_end(&mut buf))
-        .map_err(|e| format!("btd4 open: {e}"))?;
+        .map_err(|e| format!("btd4 open {}: {e}", path.display()))?;
     let mut pos = 0usize;
     if read_bytes(&buf, &mut pos, 4)? != b"BTD4" {
         return Err("btd4: bad magic".into());

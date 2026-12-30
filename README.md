@@ -71,6 +71,10 @@ Never commit game files.
 
 If you use an AI coding tool, point it at [AGENTS.md](AGENTS.md).
 
+## Contributors
+
+- absterge: previs
+
 ## License
 
 GPL-3.0, see `LICENSE`. Vendored and ported code keeps its own licence; see

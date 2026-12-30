@@ -16,8 +16,9 @@ use crate::error::{PrevisError, Result};
 use crate::f32ops::{Transform, Vec3};
 use nif_core_native::model::NifFile;
 
-use crate::combined::{CombinedRow, PsgEntry, PsgSource, group_rows, no_combined_geometry};
+use crate::combined::{CombinedRow, PsgEntry, PsgSource, group_rows, no_combined_geometry, uses_shared_geometry};
 use crate::csg::SharedGeometry;
+use crate::eligibility::{Eligibility, Place};
 use crate::group::{animates, moved_by_physics};
 use crate::metadata::{CellMetadata, Xcri};
 use crate::nif::direct_shapes;
@@ -26,10 +27,10 @@ use crate::precombine::{BASE_FLAG_NON_OCCLUDER, NON_OCCLUDER_GROUP_BIT, REFERENC
 use crate::precombine_stage::{geometry_file_name, sidecar_dir};
 use crate::records::{self, LandHeights, Reference, ReferencePolicy};
 use crate::scene::{
-    self, DirectFormFlags, DirectShape, INSTANCE_GATE, INSTANCE_OCCLUDER, INSTANCE_TARGET, LandSurface, MODEL_ID_BASE, SMALL_MODEL_DISTANCE,
+    self, DirectFormFlags, DirectShape, Geometry, Instance, INSTANCE_GATE, INSTANCE_OCCLUDER, INSTANCE_TARGET, INSTANCE_UNLISTED, LandSurface, MODEL_ID_BASE, SMALL_MODEL_DISTANCE,
     Scene, SceneSink, ShapeBox, exterior_volume, flat_heights, snapped_volume, vhgt_heights, vhgt_minimum_height,
 };
-use crate::umbra_solve::{Aabb, shape_box, target_bounds};
+use crate::umbra_solve::{Aabb, Occupancy, SolveParams, estimated_working_bytes, occupied_working_bytes, shape_box, target_bounds};
 
 pub(crate) const NO_LANDSCAPE_MINIMUM_Z: f32 = -128.0;
 pub(crate) const DIRECT_BASE_SIGNATURES: [&[u8; 4]; 2] = [b"ACTI", b"STAT"];
@@ -367,6 +368,8 @@ pub struct Context<'a> {
     pub load_order: &'a LoadOrder,
     pub assets: &'a AssetResolver,
     pub models: &'a ModelCache,
+    /// Needed by the planners only; merged geometry and gates never read it.
+    pub eligibility: &'a Eligibility<u32>,
     pub policy: ReferencePolicy,
     pub small_model_cull: bool,
 }
@@ -455,6 +458,7 @@ fn direct_candidate(
     context: &Context,
     plugin: &Plugin,
     form_id: u32,
+    place: Place<u32>,
     notes: &mut NonParity,
 ) -> Result<Option<DirectCandidate>> {
     let record = plugin
@@ -488,6 +492,15 @@ fn direct_candidate(
         notes.note("linked-to reference left out of visibility", format!("{form_id:08X}"));
         return Ok(None);
     }
+    if context.eligibility.scripted.contains(&form_id) {
+        notes.note("reference named by a script left out of visibility", format!("{form_id:08X}"));
+        return Ok(None);
+    }
+    // A wall the player scraps must not go on hiding what stood behind it.
+    if context.eligibility.workshop_owned(base, place) {
+        notes.note("workshop-owned reference left out of visibility", format!("{form_id:08X}"));
+        return Ok(None);
+    }
     let Some((base_plugin, base_record)) = context.load_order.resolve(plugin, base) else {
         notes.note("reference with unresolved base dropped", format!("{form_id:08X} -> {base:08X}"));
         return Ok(None);
@@ -503,12 +516,18 @@ fn direct_candidate(
         return Ok(None);
     }
     let signature = base_info.signature;
+    // Harvesting or wind changes a tree's shape, so it is hidden behind others but hides nothing.
+    let tree = &signature == b"TREE";
     if !DIRECT_BASE_SIGNATURES.contains(&&signature) {
-        if !RELAXED_BASE_SIGNATURES.contains(&&signature) {
+        if !tree && !RELAXED_BASE_SIGNATURES.contains(&&signature) {
             notes.note(format!("{} base left out of visibility", signature_text(&signature)), format!("{form_id:08X}"));
             return Ok(None);
         }
         notes.note(format!("{} base included", signature_text(&signature)), format!("{form_id:08X}"));
+    }
+    if let Some(reason) = base_info.dynamic {
+        notes.note(format!("reference to a {reason} base left out of visibility"), format!("{form_id:08X}"));
+        return Ok(None);
     }
     let Some(model) = base_info.model else {
         notes.note("base without a model path ignored", base_form_key(plugin, base));
@@ -528,7 +547,7 @@ fn direct_candidate(
         model_key: base_form_key(plugin, base),
         model,
         transform,
-        non_occluder: non_occluder || motion.animation || base_record.flags & BASE_FLAG_NON_OCCLUDER != 0,
+        non_occluder: non_occluder || tree || motion.animation || base_record.flags & BASE_FLAG_NON_OCCLUDER != 0,
         is_water: base_info.is_water,
     }))
 }
@@ -637,7 +656,6 @@ impl Bounds {
 fn stream_directs(
     context: &Context,
     candidates: Vec<DirectCandidate>,
-    occluders_only: bool,
     sink: &mut dyn SceneSink,
     bounds: &mut Bounds,
     notes: &mut NonParity,
@@ -647,7 +665,7 @@ fn stream_directs(
         match direct_scene_for(context, &candidate) {
             Ok((direct, world)) => {
                 bounds.extend(&world);
-                sink.pooled(&candidate.model_key, if occluders_only { occluder_only(direct) } else { direct });
+                sink.pooled(&candidate.model_key, direct);
                 planned.push(candidate);
             }
             Err(error) => {
@@ -658,9 +676,8 @@ fn stream_directs(
     planned
 }
 
-/// Keeps only the occluding part of a scene. Used for precombined source
-/// references whose group meshes are unavailable: the group mesh is what the
-/// engine draws, so the source reference can occlude but must not be a target.
+/// Keeps only the occluding part of a scene, for a reference the engine draws as part of a group mesh: it can
+/// occlude but must not be a target.
 pub(crate) fn occluder_only(mut scene: Scene) -> Scene {
     scene.instances.retain_mut(|instance| {
         instance.flags &= INSTANCE_OCCLUDER;
@@ -713,6 +730,14 @@ impl PsgSource for PsgRows<'_> {
     }
 }
 
+struct NoSharedGeometry;
+
+impl PsgSource for NoSharedGeometry {
+    fn entry(&mut self, _: u32) -> Result<Option<&PsgEntry>> {
+        Ok(None)
+    }
+}
+
 enum GroupRead {
     Missing,
     /// A group NIF cannot be read or parsed, whichever CSG it indexes.
@@ -732,17 +757,23 @@ fn stream_groups(
 ) -> GroupRead {
     let mut psg: Option<PsgRows<'_>> = None;
     let (mut rows, mut placed) = (0, Bounds::default());
+    let path = |mesh_id: &u32| format!("{dir}{:08X}_{mesh_id:08X}_OC.NIF", cell_form_id & 0x00FF_FFFF);
     for mesh_id in &xcri.mesh_ids {
-        let relative = format!("{dir}{:08X}_{mesh_id:08X}_OC.NIF", cell_form_id & 0x00FF_FFFF);
+        let relative = path(mesh_id);
         let nif = match context.assets.read(&relative) {
             Ok(Some(bytes)) => match NifFile::from_bytes_raw_arrays(&bytes, None) {
                 Ok(nif) => nif,
                 Err(e) => return GroupRead::Unreadable(PrevisError::invalid(format!("{relative}: NIF parse failed: {e}"))),
             },
+            // Bethesda's own plugins name groups that ship no mesh at all: the game has nothing to draw, or to hide, there.
+            Ok(None) if xcri.mesh_ids.iter().all(|id| matches!(context.assets.read(&path(id)), Ok(None))) => {
+                return GroupRead::Streamed { rows: 0, placed };
+            }
             Ok(None) => return GroupRead::Missing,
             Err(error) => return GroupRead::Unreadable(error),
         };
-        let psg = match &mut psg {
+        let psg: &mut dyn PsgSource = match &mut psg {
+            _ if !uses_shared_geometry(&nif) => &mut NoSharedGeometry,
             Some(psg) => psg,
             None => match context.models.shared_geometry(owner) {
                 Ok(geometry) => psg.insert(PsgRows { geometry, owner: owner.snapshot_id, models: context.models, rows: FxHashMap::default() }),
@@ -752,7 +783,7 @@ fn stream_groups(
         let see_through = mesh_id & NON_OCCLUDER_GROUP_BIT != 0;
         let streamed = group_rows(&nif, psg, context.assets, &mut |mut row, world| {
             if see_through {
-                row.2 = INSTANCE_TARGET;
+                row.2 &= !INSTANCE_OCCLUDER;
             }
             placed.extend(world);
             sink.combined(row);
@@ -762,14 +793,14 @@ fn stream_groups(
             return GroupRead::Mismatch(error);
         }
     }
-    if rows == 0 || placed.is_empty() {
+    if rows > 0 && placed.is_empty() {
         return GroupRead::Mismatch(no_combined_geometry());
     }
     GroupRead::Streamed { rows, placed }
 }
 
 /// Streams a CELL's group shapes into `sink`, read from group NIFs and the CSG they index, and returns how many
-/// there are. The shapes stay pending for the caller to commit; on failure none are left.
+/// there are (none when the groups hold only markers, or not one of them ships its mesh). The shapes stay pending for the caller to commit; on failure none are left.
 ///
 /// Group NIFs are read only where the game loads them (`precombined_dir`): file names carry only the CELL's
 /// object ID, which other plugins' CELLs reuse. A CELL override may keep a master's XCRI, so the CSG the groups
@@ -816,9 +847,11 @@ pub(crate) fn stream_combined(
     }))
 }
 
+pub(crate) const MERGED_GEOMETRY_UNREADABLE: &str = "merged geometry unreadable; left without previs so that it stays visible";
+
 /// Streams the group shapes of one precombined CELL (pending in `sink`) and
-/// returns their count, or `None` after noting why they are unavailable (the
-/// caller then falls back to the source references).
+/// returns their count, or `None` after noting why they are unavailable. The
+/// caller then plans no previs: with it on, the game draws only listed shapes.
 fn combined_or_note(
     context: &Context,
     plugin: &Plugin,
@@ -829,30 +862,20 @@ fn combined_or_note(
     notes: &mut NonParity,
 ) -> Option<usize> {
     match stream_combined(context, plugin, cell_form_id, xcri, sink, bounds) {
-        Ok(rows) => Some(rows),
+        Ok(rows) => {
+            if rows == 0 && !xcri.mesh_ids.is_empty() {
+                notes.note("merged CELL without a mesh to list", format!("{cell_form_id:08X}"));
+            }
+            Some(rows)
+        }
         Err(error) => {
             notes.note(
-                "precombined geometry unavailable; source references occlude only",
+                MERGED_GEOMETRY_UNREADABLE,
                 format!("{cell_form_id:08X}: {error}"),
             );
             None
         }
     }
-}
-
-fn source_candidates(
-    context: &Context,
-    plugin: &Plugin,
-    sources: &[u32],
-    notes: &mut NonParity,
-) -> Result<Vec<DirectCandidate>> {
-    let mut candidates = Vec::new();
-    for &form_id in sources {
-        if let Some(candidate) = direct_candidate(context, plugin, form_id, notes)? {
-            candidates.push(candidate);
-        }
-    }
-    Ok(candidates)
 }
 
 struct ShellCell {
@@ -944,7 +967,7 @@ impl NeighbourTargets<'_> {
 
 fn neighbour_role(footprint: &[f32; 4], flags: u32, bounds: Option<Aabb>) -> u32 {
     let reaches = bounds.is_some_and(|b| (0..2).all(|a| b.min[a] <= footprint[a + 2] && footprint[a] <= b.max[a]));
-    if reaches { flags & INSTANCE_TARGET } else { 0 }
+    if reaches { flags & (INSTANCE_TARGET | INSTANCE_UNLISTED) } else { 0 }
 }
 
 #[derive(Default)]
@@ -1079,7 +1102,8 @@ impl SceneSink for NeighbourTargets<'_> {
 
 /// Streams the targets of the 16 CELLs around cluster `(root_x, root_y)` that
 /// reach it (see [`NEIGHBOUR_REACH`]). Their own clusters note how planning
-/// them deviates from CK.
+/// them deviates from CK. False, after noting why, when a CELL's merged
+/// geometry cannot be read: from inside this cluster the game would hide it.
 fn stream_neighbour_targets(
     context: &Context,
     plugin: &Plugin,
@@ -1087,7 +1111,8 @@ fn stream_neighbour_targets(
     root_x: i32,
     root_y: i32,
     sink: &mut dyn SceneSink,
-) -> Result<()> {
+    cluster_notes: &mut NonParity,
+) -> Result<bool> {
     let edge = |root: i32, offset: i32| ((root + offset) * 4096) as f32;
     let footprint = [
         edge(root_x, -1) - NEIGHBOUR_REACH,
@@ -1097,6 +1122,7 @@ fn stream_neighbour_targets(
     ];
     let mut sink = NeighbourTargets { sink, footprint };
     let mut notes = NonParity::default();
+    let mut readable = true;
     for x in root_x - 2..=root_x + 2 {
         for y in root_y - 2..=root_y + 2 {
             if (x - root_x).abs() <= 1 && (y - root_y).abs() <= 1 {
@@ -1107,10 +1133,11 @@ fn stream_neighbour_targets(
             let xcri = context.models.cell_xcri(plugin, cell)?;
             let mut candidates = Vec::new();
             let temporary = plugin.cells.get(&cell).map(|t| t.temporary.as_slice()).unwrap_or(&[]);
+            let place = Place::Exterior(world_form_id, x, y);
             for child in temporary.iter().chain(plugin.persistent_standing_in(cell)?) {
                 if &child.signature == b"REFR"
                     && !xcri.as_ref().is_some_and(|x| x.references.contains(&child.form_id))
-                    && let Some(candidate) = direct_candidate(context, plugin, child.form_id, &mut notes)?
+                    && let Some(candidate) = direct_candidate(context, plugin, child.form_id, place, &mut notes)?
                 {
                     candidates.push(candidate);
                 }
@@ -1128,21 +1155,24 @@ fn stream_neighbour_targets(
                     }
                     None => combined_or_note(context, plugin, cell, &xcri.table, &mut sink, &mut Bounds::default(), &mut notes),
                 };
-                if let Some(rows) = rows {
-                    sink.commit_combined(rows > EXTERIOR_COMBINED_INDEX_LIMIT, &|index| exterior_combined_object_id(x, y, index));
+                match rows {
+                    Some(rows) => sink.commit_combined(rows > EXTERIOR_COMBINED_INDEX_LIMIT, &|index| exterior_combined_object_id(x, y, index)),
+                    None => {
+                        cluster_notes.note(MERGED_GEOMETRY_UNREADABLE, format!("{cell:08X}, a neighbour"));
+                        readable = false;
+                    }
                 }
             }
-            stream_directs(context, candidates, false, &mut sink, &mut Bounds::default(), &mut notes);
+            stream_directs(context, candidates, &mut sink, &mut Bounds::default(), &mut notes);
         }
     }
-    Ok(())
+    Ok(readable)
 }
 
 struct CombinedCell {
     x: i32,
     y: i32,
     form_id: u32,
-    sources: Vec<u32>,
     xcri: Arc<PreparedXcri>,
 }
 
@@ -1208,10 +1238,9 @@ pub fn plan_exterior_cluster(
         let xcri = context.models.cell_xcri(plugin, cell.form_id)?;
         let combined = |id| xcri.as_ref().is_some_and(|x| x.references.contains(&id));
         let mut references = Vec::new();
-        let mut sources = Vec::new();
         for child in plugin.cells.get(&cell.form_id).map(|t| t.temporary.as_slice()).unwrap_or(&[]) {
             match &child.signature {
-                b"REFR" if combined(child.form_id) => sources.push(child.form_id),
+                b"REFR" if combined(child.form_id) => {}
                 b"REFR" => references.push(child.form_id),
                 b"LAND" => {}
                 other => notes.note(format!("temporary {} child ignored", signature_text(other)), format!("{:08X}", child.form_id)),
@@ -1223,9 +1252,7 @@ pub fn plan_exterior_cluster(
             notes.note("persistent REFRs planned in the CELL they stand in", format!("{:08X}: {}", cell.form_id, standing.len()));
         }
         for child in standing {
-            if combined(child.form_id) {
-                sources.push(child.form_id);
-            } else {
+            if !combined(child.form_id) {
                 references.push(child.form_id);
             }
         }
@@ -1235,7 +1262,6 @@ pub fn plan_exterior_cluster(
                 x: cell.x,
                 y: cell.y,
                 form_id: cell.form_id,
-                sources,
                 xcri,
             });
         }
@@ -1290,22 +1316,26 @@ pub fn plan_exterior_cluster(
 
     // CK walks CELLs in plugin order with each CELL's references in order;
     // the scene later consumes this list reversed.
-    let candidate_ids: Vec<u32> = shell
+    let candidate_ids: Vec<(u32, Place<u32>)> = shell
         .iter()
-        .flat_map(|c| reference_ids_by_cell[&c.form_id].iter().copied())
+        .flat_map(|c| reference_ids_by_cell[&c.form_id].iter().map(|&id| (id, Place::Exterior(world_form_id, c.x, c.y))))
         .collect();
     let mut candidates = Vec::new();
-    for &form_id in &candidate_ids {
-        if let Some(candidate) = direct_candidate(context, plugin, form_id, &mut notes)? {
+    let mut gates = Vec::new();
+    for &(form_id, place) in &candidate_ids {
+        if let Some(gate) = context.policy.outdoor_gates.then(|| gate_candidate(context, plugin, form_id)).flatten() {
+            gates.push(gate);
+        } else if let Some(candidate) = direct_candidate(context, plugin, form_id, place, &mut notes)? {
             candidates.push(candidate);
         }
     }
 
     let mut bounds = Bounds::default();
     let mut combined_loaded = false;
-    let mut fallback_candidates = Vec::new();
+    let mut unreadable = false;
     for cell in &combined_cells {
         match own_combined_or_note(context, plugin, cell.form_id, &cell.xcri.table, sink, &mut bounds, &mut notes) {
+            Some(0) => {}
             Some(rows) => {
                 // No object ID exists for shapes beyond the range; none may be a target.
                 let beyond = rows > EXTERIOR_COMBINED_INDEX_LIMIT;
@@ -1316,7 +1346,7 @@ pub fn plan_exterior_cluster(
                 sink.commit_combined(beyond, &|index| exterior_combined_object_id(x, y, index));
                 combined_loaded = true;
             }
-            None => fallback_candidates.extend(source_candidates(context, plugin, &cell.sources, &mut notes)?),
+            None => unreadable = true,
         }
     }
 
@@ -1324,19 +1354,22 @@ pub fn plan_exterior_cluster(
     let land_surfaces = if world.no_landscape { Vec::new() } else { lands };
     sink.lands(&land_surfaces);
     candidates.reverse();
-    let mut directs = stream_directs(context, candidates, false, sink, &mut bounds, &mut notes);
+    let mut directs = stream_directs(context, candidates, sink, &mut bounds, &mut notes);
     directs.reverse();
-    let fallback = stream_directs(context, fallback_candidates, true, sink, &mut bounds, &mut notes);
+    stream_gates(context, gates, sink, &mut notes);
+    if !unreadable && sink.has_geometry() {
+        unreadable = !stream_neighbour_targets(context, plugin, world_form_id, root_x, root_y, sink, &mut notes)?;
+    }
 
     let eligible: FxHashSet<u32> = directs.iter().map(|d| d.form_id).collect();
     let xcri_by_cell: FxHashMap<u32, &Xcri> = combined_cells.iter().map(|c| (c.form_id, &c.xcri.table)).collect();
     let metadata_for = |form_id: u32| CellMetadata {
-        previs: true,
-        root_visibility_cell: Some(root_cell),
+        previs: !unreadable,
+        root_visibility_cell: (!unreadable).then_some(root_cell),
         previs_reference_ids: reference_ids_by_cell[&form_id]
             .iter()
             .copied()
-            .filter(|id| eligible.contains(id))
+            .filter(|id| !unreadable && eligible.contains(id))
             .collect(),
         // Previs rewrites PCMB/XCRI, so precombined CELLs must restate theirs.
         precombine: xcri_by_cell.contains_key(&form_id),
@@ -1355,14 +1388,13 @@ pub fn plan_exterior_cluster(
     );
     let references = directs.iter().map(planned).collect();
 
-    let no_extra_geometry = !combined_loaded && fallback.is_empty();
-    if directs.is_empty() && !has_land && no_extra_geometry && !world.no_landscape {
+    if !unreadable && directs.is_empty() && !has_land && !combined_loaded && !world.no_landscape {
         return Err(PrevisError::unsupported("cluster has neither LAND nor an eligible direct REFR"));
     }
-    if directs.is_empty() && no_extra_geometry && world.no_landscape {
+    if unreadable || (directs.is_empty() && !combined_loaded && world.no_landscape) {
         // No geometry: CK writes no files, but still stamps the cluster when
         // any candidate REFR (for example a marker) was visited.
-        let stamped = if candidate_ids.is_empty() {
+        let stamped = if !unreadable && candidate_ids.is_empty() {
             Vec::new()
         } else {
             cells.iter().map(|&c| (c, metadata_for(c))).collect()
@@ -1382,7 +1414,6 @@ pub fn plan_exterior_cluster(
     if !sink.has_geometry() {
         return Err(PrevisError::unsupported("exterior scene has no LAND or direct geometry"));
     }
-    stream_neighbour_targets(context, plugin, world_form_id, root_x, root_y, sink)?;
 
     let mut minimum_z = if world.no_landscape {
         NO_LANDSCAPE_MINIMUM_Z
@@ -1440,21 +1471,42 @@ pub(crate) fn interior_camera_region(plugin: &Plugin, cell_form_id: u32) -> Resu
     read_interior_camera(plugin, cell_form_id, false).map(|camera| camera.region)
 }
 
-pub(crate) fn interior_working_region(context: &Context, cell_form_id: u32) -> Option<Aabb> {
-    if let Some(region) = interior_camera_region(context.load_order.target(), cell_form_id).ok().flatten() {
-        return Some(region);
-    }
-    // Without navmesh bounds the solve can occupy the whole geometry volume. Stream it without
-    // retaining a scene; the bounded model cache is shared with the subsequent solve.
-    let volume = plan_interior_cell(context, cell_form_id, &mut AdmissionSink::default()).ok()?.volume?;
-    Some(Aabb { min: [volume[0], volume[1], volume[2]], max: [volume[3], volume[4], volume[5]] })
+/// The box an interior's solve works in, and the memory to reserve for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct WorkingSet {
+    pub region: Aabb,
+    pub bytes: u64,
 }
 
-#[derive(Default)]
+/// `None` when nothing can be planned. An interior whose box would need more than `enough` as a solid, or that has no
+/// navmesh to bound it, is planned once on a coarse lattice to count the blocks its geometry touches.
+pub(crate) fn interior_working_set(context: &Context, cell_form_id: u32, enough: u64) -> Option<WorkingSet> {
+    let params = SolveParams::default();
+    let camera = interior_camera_region(context.load_order.target(), cell_form_id).ok().flatten();
+    if let Some(region) = camera {
+        let bytes = estimated_working_bytes(region, &params);
+        if bytes <= enough {
+            return Some(WorkingSet { region, bytes });
+        }
+    }
+    let mut sink = AdmissionSink { blocks: Occupancy::new(&params.of_blocks(), camera), target: false, pending_target: false, geometry: false };
+    let volume = plan_interior_cell(context, cell_form_id, &mut sink).ok()?.volume?;
+    let region = camera.unwrap_or(Aabb { min: [volume[0], volume[1], volume[2]], max: [volume[3], volume[4], volume[5]] });
+    let bytes = estimated_working_bytes(region, &params).min(occupied_working_bytes(sink.blocks.solid_voxels()));
+    Some(WorkingSet { region, bytes })
+}
+
 struct AdmissionSink {
+    blocks: Occupancy,
     target: bool,
     pending_target: bool,
     geometry: bool,
+}
+
+impl AdmissionSink {
+    fn count(&mut self, instance: &Instance, geometry: &Geometry) {
+        self.blocks.add_instance(&Instance { flags: instance.flags & INSTANCE_OCCLUDER, ..instance.clone() }, geometry);
+    }
 }
 
 impl SceneSink for AdmissionSink {
@@ -1462,8 +1514,16 @@ impl SceneSink for AdmissionSink {
     fn pooled(&mut self, _: &str, direct: Scene) {
         self.target |= direct.instances.iter().any(|instance| instance.flags & INSTANCE_TARGET != 0);
         self.geometry |= !direct.geometries.is_empty();
+        for instance in &direct.instances {
+            if let Some(geometry) = direct.geometries.get(instance.model_index as usize) {
+                self.count(instance, geometry);
+            }
+        }
     }
-    fn combined(&mut self, row: CombinedRow) { self.pending_target |= row.2 & INSTANCE_TARGET != 0; }
+    fn combined(&mut self, (geometry, transform, flags): CombinedRow) {
+        self.pending_target |= flags & INSTANCE_TARGET != 0;
+        self.count(&scene::instance(0, 0, transform, flags, &geometry), &geometry);
+    }
     fn commit_combined(&mut self, occluders_only: bool, _: &dyn Fn(usize) -> u32) {
         self.target |= !occluders_only && self.pending_target;
         self.pending_target = false;
@@ -1540,12 +1600,11 @@ pub fn plan_interior_cell(context: &Context, cell_form_id: u32, sink: &mut dyn S
     let xcri = context.models.cell_xcri(plugin, cell_form_id)?;
     let topology = plugin.cells.get(&cell_form_id).cloned().unwrap_or_default();
 
-    let mut sources = Vec::new();
     let mut candidate_ids = Vec::new();
     let mut gates = Vec::new();
     for child in &topology.temporary {
         match &child.signature {
-            b"REFR" if xcri.as_ref().is_some_and(|x| x.references.contains(&child.form_id)) => sources.push(child.form_id),
+            b"REFR" if xcri.as_ref().is_some_and(|x| x.references.contains(&child.form_id)) => {}
             b"REFR" => match gate_candidate(context, plugin, child.form_id) {
                 Some(gate) => gates.push(gate),
                 None => candidate_ids.push(child.form_id),
@@ -1564,14 +1623,14 @@ pub fn plan_interior_cell(context: &Context, cell_form_id: u32, sink: &mut dyn S
     }
     let mut candidates = Vec::new();
     for &form_id in &candidate_ids {
-        if let Some(candidate) = direct_candidate(context, plugin, form_id, &mut notes)? {
+        if let Some(candidate) = direct_candidate(context, plugin, form_id, Place::Interior(cell_form_id), &mut notes)? {
             candidates.push(candidate);
         }
     }
     let direct_count = candidates.len();
     let single_acti = direct_count == 1 && &candidates[0].base_signature == b"ACTI";
     let mut bounds = Bounds::default();
-    let directs = stream_directs(context, candidates, false, sink, &mut bounds, &mut notes);
+    let directs = stream_directs(context, candidates, sink, &mut bounds, &mut notes);
     stream_gates(context, gates, sink, &mut notes);
 
     if let Some(xcri) = &xcri {
@@ -1582,11 +1641,9 @@ pub fn plan_interior_cell(context: &Context, cell_form_id: u32, sink: &mut dyn S
             notes.note("precombined CELL with direct references", "");
         }
         match combined_or_note(context, plugin, cell_form_id, &xcri.table, sink, &mut bounds, &mut notes) {
+            Some(0) => {}
             Some(_) => sink.commit_combined(false, &|index| MODEL_ID_BASE + index as u32),
-            None => {
-                let sources = source_candidates(context, plugin, &sources, &mut notes)?;
-                stream_directs(context, sources, true, sink, &mut bounds, &mut notes);
-            }
+            None => return Err(PrevisError::unsupported(notes.into_notes().into_iter().find(|n| n.starts_with(MERGED_GEOMETRY_UNREADABLE)).unwrap_or_default())),
         }
     } else if !(single_acti && directs.len() == 1 && topology.temporary.len() == 1) {
         notes.note("interior beyond the verified single-ACTI subset", format!("{direct_count} direct references"));
@@ -1660,6 +1717,7 @@ pub(crate) fn decode_xcri(data: &[u8]) -> Option<Xcri> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::eligibility::TargetSpace;
     use crate::scene::{Geometry, INSTANCE_TARGET, INSTANCE_TARGET_OCCLUDER, Instance, SceneBuilder};
     use std::path::PathBuf;
 
@@ -1734,6 +1792,7 @@ pub(crate) mod tests {
         load_order: LoadOrder,
         assets: AssetResolver,
         models: ModelCache,
+        eligibility: Eligibility<u32>,
     }
 
     impl Fixture {
@@ -1763,7 +1822,8 @@ pub(crate) mod tests {
             };
             let key = mesh_path(BOX_MODEL).unwrap().to_ascii_lowercase();
             models.models.lock().unwrap().insert_shapes(key, Ok(Arc::new(vec![shape])));
-            Fixture { dir, load_order, assets, models }
+            let eligibility = Eligibility::build(&TargetSpace::new(&load_order));
+            Fixture { dir, load_order, assets, models, eligibility }
         }
 
         fn context(&self) -> Context<'_> {
@@ -1771,6 +1831,7 @@ pub(crate) mod tests {
                 load_order: &self.load_order,
                 assets: &self.assets,
                 models: &self.models,
+                eligibility: &self.eligibility,
                 policy: ReferencePolicy::default(),
                 small_model_cull: true,
             }
@@ -1790,7 +1851,7 @@ pub(crate) mod tests {
     fn planned_scene(planner: impl FnOnce(&mut dyn SceneSink) -> Result<ClusterPlan>) -> Result<(ClusterPlan, Scene)> {
         let mut builder = SceneBuilder::default();
         let plan = planner(&mut builder)?;
-        let scene = builder.finish(plan.volume.unwrap());
+        let scene = builder.finish(plan.volume.unwrap_or_default());
         Ok((plan, scene))
     }
 
@@ -1832,6 +1893,71 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn what_a_workshop_can_scrap_is_neither_target_nor_occluder() {
+        const WORKSHOP_KEYWORD: u32 = 0x0000_0020;
+        const WORKBENCH: u32 = 0x0000_0021;
+        const RECIPE: u32 = 0x0000_0022;
+        let cell = record(b"CELL", CELL, 0, &[(b"EDID", zstr("Settlement")), (b"DATA", vec![1, 0])]);
+        let top = |signature: &[u8; 4], records: &[Vec<u8>]| group(u32::from_le_bytes(*signature), 0, records);
+        let plan = |workbench: bool| {
+            let mut placed = vec![reference(0x0000_0200, STAT, 0, &[]), reference(0x0000_0201, ACTI, 0, &[])];
+            if workbench {
+                placed.push(reference(0x0000_0202, WORKBENCH, 0, &[]));
+            }
+            let fixture = Fixture::new(if workbench { "settlement" } else { "no_settlement" }, vec![
+                top(b"KYWD", &[record(b"KYWD", WORKSHOP_KEYWORD, 0, &[(b"EDID", zstr("WorkshopKeyword"))])]),
+                base(b"STAT", STAT),
+                base(b"ACTI", ACTI),
+                top(b"CONT", &[record(b"CONT", WORKBENCH, 0, &[(b"KWDA", u32s(&[WORKSHOP_KEYWORD]))])]),
+                top(b"COBJ", &[record(b"COBJ", RECIPE, 0, &[(b"CNAM", u32s(&[STAT]))])]),
+                top(b"CELL", &[group(0, 2, &[group(0, 3, &[cell.clone(), cell_children(CELL, Vec::new(), placed)])])]),
+            ]);
+            planned_scene(|sink| plan_interior_cell(&fixture.context(), CELL, sink)).unwrap()
+        };
+        let (settlement, scene) = plan(true);
+        assert_eq!(settlement.cells[0].1.previs_reference_ids, vec![0x0000_0201]);
+        assert!(instance_of(&scene, 0x0000_0200).is_none());
+        assert!(has_note(&settlement, "workshop-owned reference left out of visibility"));
+        assert_eq!(plan(false).0.cells[0].1.previs_reference_ids, vec![0x0000_0200, 0x0000_0201], "a recipe alone owns nothing");
+    }
+
+    #[test]
+    fn scripted_and_destructible_bases_are_left_out_but_terminals_are_not() {
+        const TERM: u32 = 0x0000_0020;
+        const FLOR: u32 = 0x0000_0021;
+        let cell = record(b"CELL", CELL, 0, &[(b"EDID", zstr("Scripts")), (b"DATA", vec![1, 0])]);
+        let with = |signature: &[u8; 4], id: u32, field: &[u8; 4]| {
+            group(u32::from_le_bytes(*signature), 0, &[record(signature, id, 0, &[(b"MODL", zstr(BOX_MODEL)), (field, vec![0; 8])])])
+        };
+        let placed = [(0x0000_0200, STAT), (0x0000_0201, CONT), (0x0000_0202, FLOR), (0x0000_0203, TERM)];
+        let fixture = Fixture::new("scripted_bases", vec![
+            base(b"STAT", STAT),
+            with(b"CONT", CONT, b"VMAD"),
+            with(b"FLOR", FLOR, b"DEST"),
+            with(b"TERM", TERM, b"VMAD"),
+            group(u32::from_le_bytes(*b"CELL"), 0, &[group(0, 2, &[group(0, 3, &[
+                cell,
+                cell_children(CELL, Vec::new(), placed.map(|(id, base)| reference(id, base, 0, &[])).to_vec()),
+            ])])]),
+        ]);
+        let (plan, scene) = planned_scene(|sink| plan_interior_cell(&fixture.context(), CELL, sink)).unwrap();
+        assert_eq!(plan.cells[0].1.previs_reference_ids, vec![0x0000_0200, 0x0000_0203]);
+        assert!(instance_of(&scene, 0x0000_0201).is_none() && instance_of(&scene, 0x0000_0202).is_none());
+        for reason in ["scripted", "destructible"] {
+            assert!(has_note(&plan, &format!("reference to a {reason} base left out of visibility")));
+        }
+    }
+
+    #[test]
+    fn a_mostly_empty_interior_is_sized_by_its_geometry() {
+        let ends = vec![placed(0x0000_0201, STAT, [0.0; 3]), placed(0x0000_0202, STAT, [20_000.0, 20_000.0, 0.0])];
+        let working = interior_working_set(&interior("sparse", "--", Vec::new(), ends).context(), CELL, 0).unwrap();
+        assert!(working.region.max[0] > 20_000.0, "{:?}", working.region);
+        let box_bytes = estimated_working_bytes(working.region, &SolveParams::default());
+        assert!(working.bytes < occupied_working_bytes(1000) && occupied_working_bytes(1000) < box_bytes, "{} of {box_bytes}", working.bytes);
+    }
+
+    #[test]
     fn mixed_interior_plans_non_parity_with_conservative_references() {
         let linked_target = 0x0000_0206;
         let temporary = vec![
@@ -1851,7 +1977,9 @@ pub(crate) mod tests {
         let fixture = interior("mixed", "--", persistent, temporary);
         let (plan, scene) = planned_scene(|sink| plan_interior_cell(&fixture.context(), CELL, sink)).unwrap();
         assert!(interior_camera_region(fixture.context().load_order.target(), CELL).unwrap().is_none());
-        assert_eq!(interior_working_region(&fixture.context(), CELL), Some(Aabb { min: [0.0; 3], max: [512.0; 3] }));
+        let working = interior_working_set(&fixture.context(), CELL, 0).unwrap();
+        assert_eq!(working.region, Aabb { min: [0.0; 3], max: [512.0; 3] });
+        assert_eq!(working.bytes, estimated_working_bytes(working.region, &SolveParams::default()), "a full room reserves no more than its box");
         assert_eq!(plan.scene_name, "Interior_Cell000100");
         let scene = &scene;
 
@@ -2202,51 +2330,123 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn partial_precombined_exterior_plans_with_conservative_fallbacks() {
+    fn partial_exterior_plans_around_missing_cells_and_markers() {
         let root = 0x0000_0600;
-        let source = 0x0000_0700;
         let direct = 0x0000_0701;
-        let xcri = u32s(&[1, 2, 0x1234_5678, source, 0x1234_5678]);
-        let root_children = vec![
-            land(0x0000_0800),
-            reference(source, STAT, 0, &[]),
-            reference(direct, STAT, 0, &[]),
-            record(b"NAVM", 0x0000_0900, 0, &[]),
-        ];
         let cells = vec![
-            exterior_cell(root, 0, 0, &[(b"XCRI", xcri)]),
-            cell_children(root, Vec::new(), root_children),
+            exterior_cell(root, 0, 0, &[]),
+            cell_children(root, Vec::new(), vec![land(0x0000_0800), reference(direct, STAT, 0, &[]), record(b"NAVM", 0x0000_0900, 0, &[])]),
             exterior_cell(0x0000_0601, 1, 0, &[]),
             cell_children(0x0000_0601, Vec::new(), vec![land(0x0000_0801)]),
             exterior_cell(0x0000_0602, 0, 1, &[]),
         ];
         let fixture = world("exterior", 0x88, cells);
         let (plan, scene) = planned_scene(|sink| plan_exterior_cluster(&fixture.context(), WORLD, 0, 0, sink)).unwrap();
-        for kind in [
-            "partial cluster planned",
-            "CELL without LAND has no terrain surface",
-            "temporary NAVM child ignored",
-            "precombined CELL planned",
-            "precombined geometry unavailable; source references occlude only",
-            "unverified WRLD DATA flags ignored",
-        ] {
+        for kind in ["partial cluster planned", "CELL without LAND has no terrain surface", "temporary NAVM child ignored", "unverified WRLD DATA flags ignored"] {
             assert!(has_note(&plan, kind), "missing note {kind}: {:?}", plan.non_parity);
         }
-        let scene = &scene;
         let land_targets: Vec<u32> = scene.instances.iter().take(2).map(|i| i.object_id).collect();
         assert_eq!(land_targets, vec![0x0000_0800, 0x0000_0801]);
-        assert_eq!(instance_of(scene, direct).unwrap().flags, INSTANCE_TARGET_OCCLUDER);
-        assert_eq!(
-            instance_of(scene, source).unwrap().flags,
-            INSTANCE_OCCLUDER,
-            "a precombined source never becomes a target"
-        );
-
+        assert_eq!(instance_of(&scene, direct).unwrap().flags, INSTANCE_TARGET_OCCLUDER);
         let (_, root_metadata) = plan.cells.iter().find(|(c, _)| *c == root).unwrap();
-        assert_eq!(root_metadata.previs_reference_ids, vec![direct]);
-        assert!(root_metadata.precombine, "previs must restate PCMB for a precombined CELL");
-        assert_eq!(root_metadata.xcri.as_ref().unwrap().reference_mesh_pairs, vec![(source, 0x1234_5678)]);
-        assert_eq!(root_metadata.root_visibility_cell, Some(root));
+        assert_eq!((root_metadata.previs_reference_ids.clone(), root_metadata.root_visibility_cell), (vec![direct], Some(root)));
+    }
+
+    #[test]
+    fn outdoor_doors_become_gates_only_on_request() {
+        let root = 0x0000_0600;
+        let cells = vec![
+            exterior_cell(root, 0, 0, &[]),
+            cell_children(root, Vec::new(), vec![land(0x0000_0800), reference(0x0000_0701, STAT, 0, &[]), reference(0x0000_0702, DOOR, 0, &[]), reference(0x0000_0703, DOOR, 0, &[(b"XTEL", vec![0; 32])])]),
+        ];
+        let doors = group(u32::from_le_bytes(*b"DOOR"), 0, &[record(b"DOOR", DOOR, 0, &[(b"MODL", zstr(BOX_MODEL))])]);
+        let fixture = world_with("outdoor-gates", 0x88, cells, vec![doors]);
+        let gates = |outdoor_gates: bool| -> Vec<u32> {
+            let mut context = fixture.context();
+            context.policy.outdoor_gates = outdoor_gates;
+            let (_, scene) = planned_scene(|sink| plan_exterior_cluster(&context, WORLD, 0, 0, sink)).unwrap();
+            scene.instances.iter().filter(|i| i.flags == INSTANCE_GATE).map(|i| i.object_id).collect()
+        };
+        assert_eq!(gates(true), [0xFE00_0702]);
+        assert!(gates(false).is_empty());
+    }
+
+    const GROUP: u32 = 0x1234_5678;
+
+    /// A cluster whose root merges `source` into one group; `group_nif` is that group's mesh, when it ships one.
+    fn merged_cluster(name: &str, group_nif: Option<Vec<u8>>) -> Fixture {
+        let (root, neighbour) = (0x0000_0600, 0x0000_0601);
+        let mut fixture = world(name, 0x88, vec![
+            exterior_cell(root, 0, 0, &[(b"XCRI", u32s(&[1, 2, GROUP, 0x0000_0700, GROUP]))]),
+            cell_children(root, Vec::new(), vec![land(0x0000_0800), reference(0x0000_0700, STAT, 0, &[]), reference(0x0000_0701, STAT, 0, &[])]),
+            exterior_cell(neighbour, 1, 0, &[(b"XCRI", u32s(&[0, 0]))]),
+            cell_children(neighbour, Vec::new(), vec![land(0x0000_0801)]),
+        ]);
+        if let Some(bytes) = group_nif {
+            ship_group(&mut fixture, root, &bytes);
+        }
+        fixture
+    }
+
+    fn ship_group(fixture: &mut Fixture, cell: u32, bytes: &[u8]) {
+        let target = fixture.load_order.target();
+        let folder = target.path.with_extension("data");
+        let relative = format!("{}\\{cell:08X}_{GROUP:08X}_OC.NIF", target.precombined_dir(cell)).replace('\\', "/");
+        let path = folder.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+        fixture.assets = AssetResolver::new(vec![folder], &[]).unwrap();
+    }
+
+    #[test]
+    fn a_merged_cell_that_ships_no_mesh_keeps_the_clusters_previs() {
+        let fixture = merged_cluster("merged-missing", None);
+        let (plan, scene) = planned_scene(|sink| plan_exterior_cluster(&fixture.context(), WORLD, 0, 0, sink)).unwrap();
+        assert!(!has_note(&plan, MERGED_GEOMETRY_UNREADABLE) && has_note(&plan, "merged CELL without a mesh to list"), "{:?}", plan.non_parity);
+        assert!(plan.volume.is_some() && plan.cells.iter().all(|(_, metadata)| metadata.previs));
+        assert!(instance_of(&scene, 0x0000_0700).is_none(), "what the game does not draw hides nothing");
+    }
+
+    #[test]
+    fn a_cluster_with_unreadable_merged_geometry_gets_no_previs_so_nothing_vanishes() {
+        let fixture = merged_cluster("merged-unreadable", Some(b"no NIF".to_vec()));
+        let (plan, _) = planned_scene(|sink| plan_exterior_cluster(&fixture.context(), WORLD, 0, 0, sink)).unwrap();
+        assert!(plan.volume.is_none() && has_note(&plan, MERGED_GEOMETRY_UNREADABLE), "{:?}", plan.non_parity);
+        assert_eq!(plan.cells.len(), 2, "the whole cluster loses its previs, not only the merged CELL");
+        for (_, metadata) in &plan.cells {
+            assert!(!metadata.previs && metadata.root_visibility_cell.is_none() && metadata.previs_reference_ids.is_empty());
+        }
+        let root = &plan.cells.iter().find(|(id, _)| *id == 0x0000_0600).unwrap().1;
+        assert_eq!(root.xcri.as_ref().unwrap().mesh_ids, [GROUP], "the merged meshes themselves stay");
+    }
+
+    #[test]
+    fn a_cluster_beside_unreadable_merged_geometry_gets_no_previs_either() {
+        let (root, beside) = (0x0000_0600, 0x0000_0601);
+        let fixture = |name: &str, x: i32| {
+            let mut fixture = world(name, 0x88, vec![
+                exterior_cell(root, 0, 0, &[]),
+                cell_children(root, Vec::new(), vec![land(0x0000_0800), reference(0x0000_0701, STAT, 0, &[])]),
+                exterior_cell(beside, x, 0, &[(b"XCRI", u32s(&[1, 2, GROUP, 0x0000_0700, GROUP]))]),
+                cell_children(beside, Vec::new(), vec![reference(0x0000_0700, STAT, 0, &[])]),
+            ]);
+            ship_group(&mut fixture, beside, b"no NIF");
+            fixture
+        };
+        let plan = |fixture: Fixture| planned_scene(|sink| plan_exterior_cluster(&fixture.context(), WORLD, 0, 0, sink)).unwrap().0;
+        let near = plan(fixture("merged-unreadable-beside", 2));
+        assert!(near.volume.is_none() && has_note(&near, MERGED_GEOMETRY_UNREADABLE), "{:?}", near.non_parity);
+        assert!(near.cells.iter().all(|(_, metadata)| !metadata.previs && metadata.previs_reference_ids.is_empty()));
+        assert!(plan(fixture("merged-unreadable-far", 3)).volume.is_some());
+    }
+
+    #[test]
+    fn a_group_that_carries_its_own_geometry_is_listed_and_occludes() {
+        let fixture = merged_cluster("merged-own-geometry", Some(crate::combined::tests::own_geometry_nif()));
+        let (plan, scene) = planned_scene(|sink| plan_exterior_cluster(&fixture.context(), WORLD, 0, 0, sink)).unwrap();
+        assert!(!has_note(&plan, MERGED_GEOMETRY_UNREADABLE), "{:?}", plan.non_parity);
+        assert_eq!(instance_of(&scene, exterior_combined_object_id(0, 0, 0)).unwrap().flags, INSTANCE_TARGET_OCCLUDER);
+        assert!(plan.cells.iter().all(|(_, metadata)| metadata.previs && metadata.precombine));
     }
 
     fn placed(form_id: u32, base: u32, position: Vec3) -> Vec<u8> {

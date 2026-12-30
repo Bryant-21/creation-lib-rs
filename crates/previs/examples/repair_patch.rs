@@ -4,7 +4,8 @@
 //!
 //! Args: <spec.json> <work dir> <output dir> [workers]
 //! The spec holds `plugins`, `data_sources` (lowest priority first),
-//! `base_plugins`, `precombine_cells` and `seed_cells` (form keys).
+//! `base_plugins`, `precombine_cells` and `seed_cells` (form keys), and optionally `join_exterior_shapes`
+//! and `share_exterior_shadows`.
 use std::path::PathBuf;
 
 use serde::Deserialize;
@@ -22,6 +23,9 @@ struct Spec {
     base_plugins: Vec<String>,
     precombine_cells: Vec<String>,
     seed_cells: Vec<String>,
+    join_exterior_shapes: Option<bool>,
+    #[serde(default)]
+    share_exterior_shadows: bool,
 }
 
 fn main() {
@@ -88,6 +92,8 @@ fn main() {
             single_cdx: true,
             cells: Some(rebuild),
             skip_own_cells: Vec::new(),
+            join_exterior_shapes: spec.join_exterior_shapes.unwrap_or(true),
+            share_exterior_shadows: spec.share_exterior_shadows,
         };
         let prepared = previs_native::precombine_generation::prepare(&request, &work.join("precombine_report.json"), &work.join("precombine_timing.json"), &|_, _| {}).unwrap();
         let (summary, resources) = prepared.finalize_with_resources(date).unwrap();
@@ -113,6 +119,7 @@ fn main() {
             interiors: true,
             accept_reference_layer: false,
             small_model_cull: false,
+            outdoor_gates: false,
             solve_into: Some(data.clone()),
             keep_scenes: false,
             interior_cdx_only: false,

@@ -68,6 +68,9 @@ pub fn encode_node_stream(axes: &[u32]) -> Vec<u32> {
     words
 }
 
+/// Deepest top-tree node whose slot path still fits its 32-bit field next to the sentinel bit.
+pub const MAX_TILE_DEPTH: u32 = 31;
+
 /// Tile slot path field: a sentinel bit at `bits - 1 - depth` with the
 /// inverted branch choices (1 = lower child) above it, the root's choice
 /// just above the sentinel and the last choice in the top bit.

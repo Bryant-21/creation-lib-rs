@@ -39,6 +39,15 @@ struct State {
     window: BudgetWindow,
 }
 
+impl State {
+    fn note_wait(&mut self, waited: Duration) {
+        self.waited += waited;
+        self.waits += 1;
+        self.window.waited += waited;
+        self.window.waits += 1;
+    }
+}
+
 /// Upper bounds of [`BudgetWindow::job_seconds`] buckets; the last bucket is everything above.
 pub const JOB_SECONDS_BUCKETS: [f64; 5] = [0.1, 1.0, 5.0, 20.0, 60.0];
 
@@ -150,17 +159,22 @@ impl MemoryBudget {
             state = self.freed.wait(state).unwrap_or_else(|poisoned| poisoned.into_inner());
         }
         if let Some(started) = wait_started {
-            let waited = started.elapsed();
-            state.waited += waited;
-            state.waits += 1;
-            state.window.waited += waited;
-            state.window.waits += 1;
+            state.note_wait(started.elapsed());
         }
         state.used += bytes;
         state.peak = state.peak.max(state.used);
         let used = state.used;
         state.window.admit(bytes, used);
         Permit { budget: self, bytes }
+    }
+
+    /// Sleeps until a permit or reservation is dropped, at most `timeout`.
+    pub(crate) fn wait_for_release(&self, timeout: Duration) {
+        drop(self.freed.wait_timeout(self.lock(), timeout));
+    }
+
+    pub(crate) fn note_wait(&self, waited: Duration) {
+        self.lock().note_wait(waited);
     }
 
     /// [`MemoryBudget::acquire`] without the wait: `None` when `bytes` do not fit now.

@@ -9,7 +9,6 @@ pub struct TextureConversionParams {
     pub specular_multiplier: f32,
     pub gloss_multiplier: f32,
     pub spec_offset: f32,
-    pub preserve_lighting_rgb_for_glow: bool,
 }
 
 pub struct Fo76BundleOutputs {
@@ -115,7 +114,6 @@ impl Default for TextureConversionParams {
             specular_multiplier: 1.0,
             gloss_multiplier: 1.0,
             spec_offset: 0.8,
-            preserve_lighting_rgb_for_glow: false,
         }
     }
 }
@@ -138,7 +136,6 @@ impl From<TextureConversionParamsPayload> for TextureConversionParams {
             specular_multiplier: value.specular_multiplier,
             gloss_multiplier: value.gloss_multiplier,
             spec_offset: value.spec_offset,
-            preserve_lighting_rgb_for_glow: false,
         }
     }
 }
@@ -268,18 +265,12 @@ pub fn fo76_bundle_to_fo4_pixels_with_diffuse(
         specgloss[i + 3] = 1.0;
 
         if let Some(glow_values) = glow.as_mut() {
-            // FO76 stores the emissive mask in `_l` alpha and packed material data in `_l` RGB. Explicitly
-            // glow-named textures carry colour in RGB (FO4's coloured `_g` convention), so only they keep it.
+            // `_l` RGB is packed gloss, occlusion and subsurface data in every texture, also the glow-named ones: the glow
+            // colour is the material's emittance colour.
             let emissive_mask = lighting[i + 3].clamp(0.0, 1.0);
-            if params.preserve_lighting_rgb_for_glow {
-                glow_values[i] = lighting[i].clamp(0.0, 1.0) * emissive_mask;
-                glow_values[i + 1] = lighting[i + 1].clamp(0.0, 1.0) * emissive_mask;
-                glow_values[i + 2] = lighting[i + 2].clamp(0.0, 1.0) * emissive_mask;
-            } else {
-                glow_values[i] = emissive_mask;
-                glow_values[i + 1] = emissive_mask;
-                glow_values[i + 2] = emissive_mask;
-            }
+            glow_values[i] = emissive_mask;
+            glow_values[i + 1] = emissive_mask;
+            glow_values[i + 2] = emissive_mask;
             glow_values[i + 3] = 1.0;
         }
     }
@@ -297,18 +288,16 @@ pub fn fo76_lighting_to_fo4_glow_buffer(
     lighting_bytes: &[u8],
     width: usize,
     height: usize,
-    preserve_lighting_rgb: bool,
 ) -> Result<Vec<f32>> {
     let _timer = directxtex_native::profiling::Timer::new(directxtex_native::profiling::Stage::Material);
     let lighting = read_rgba_f32_bytes(lighting_bytes, width, height, "lighting")?;
-    fo76_lighting_to_fo4_glow_pixels(&lighting, width, height, preserve_lighting_rgb)
+    fo76_lighting_to_fo4_glow_pixels(&lighting, width, height)
 }
 
 pub fn fo76_lighting_to_fo4_glow_pixels(
     lighting_pixels: &[f32],
     width: usize,
     height: usize,
-    preserve_lighting_rgb: bool,
 ) -> Result<Vec<f32>> {
     let _timer =
         directxtex_native::profiling::Timer::new(directxtex_native::profiling::Stage::Material);
@@ -317,15 +306,9 @@ pub fn fo76_lighting_to_fo4_glow_pixels(
     for idx in 0..pixel_count(width, height)? {
         let i = idx * 4;
         let emissive_mask = lighting[i + 3].clamp(0.0, 1.0);
-        if preserve_lighting_rgb {
-            glow[i] = lighting[i].clamp(0.0, 1.0) * emissive_mask;
-            glow[i + 1] = lighting[i + 1].clamp(0.0, 1.0) * emissive_mask;
-            glow[i + 2] = lighting[i + 2].clamp(0.0, 1.0) * emissive_mask;
-        } else {
-            glow[i] = emissive_mask;
-            glow[i + 1] = emissive_mask;
-            glow[i + 2] = emissive_mask;
-        }
+        glow[i] = emissive_mask;
+        glow[i + 1] = emissive_mask;
+        glow[i + 2] = emissive_mask;
         glow[i + 3] = 1.0;
     }
     Ok(glow)
@@ -848,12 +831,6 @@ fn input_path<'a>(request: &'a TextureSetPathRequest, role: &str) -> Option<&'a 
         .map(|input| input.path.as_path())
 }
 
-pub fn is_named_glow_lighting_path(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.to_ascii_lowercase().contains("glow"))
-}
-
 fn output_for<'a>(request: &'a TextureSetPathRequest, role: &str) -> Option<&'a TexturePathOutput> {
     request.outputs.iter().find(|output| output.role == role)
 }
@@ -1041,7 +1018,7 @@ fn convert_fo76_to_fo4_paths(request: TextureSetPathRequest) -> Result<TextureSe
         converted: Vec::new(),
         skipped: Vec::new(),
     };
-    let mut params: TextureConversionParams = request.params.into();
+    let params: TextureConversionParams = request.params.into();
 
     let diffuse_path = input_path(&request, "diffuse");
     let reflectivity_path = input_path(&request, "reflectivity");
@@ -1050,7 +1027,6 @@ fn convert_fo76_to_fo4_paths(request: TextureSetPathRequest) -> Result<TextureSe
     if let (Some(diffuse_path), Some(reflectivity_path), Some(lighting_path)) =
         (diffuse_path, reflectivity_path, lighting_path)
     {
-        params.preserve_lighting_rgb_for_glow = is_named_glow_lighting_path(lighting_path);
         let diffuse = directxtex_native::read_dds_float_rgba_image(diffuse_path)
             .map_err(MaterialError::runtime)?;
         let reflectivity = directxtex_native::read_dds_float_rgba_image(reflectivity_path)
@@ -1184,7 +1160,6 @@ fn convert_fo76_to_fo4_paths(request: TextureSetPathRequest) -> Result<TextureSe
             &lighting.rgba,
             lighting.width as usize,
             lighting.height as usize,
-            is_named_glow_lighting_path(lighting_path),
         )?;
         let format = output_format_for_path(
             &output.role,
@@ -1659,7 +1634,7 @@ mod tests {
     }
 
     #[test]
-    fn fo76_lighting_glow_mask_bundle_orphan_and_named_glow() {
+    fn fo76_lighting_glow_mask_bundle_and_orphan() {
         let out = fo76_bundle_to_fo4_buffers(
             &rgba_bytes([0.1, 0.2, 0.3, 0.4]),
             &rgba_bytes([0.0, 0.0, 0.0, 1.0]),
@@ -1679,7 +1654,7 @@ mod tests {
         assert_eq!(decode_rgba(out.glow.unwrap()), [0.75, 0.75, 0.75, 1.0]);
 
         let lighting = rgba_bytes([0.5, 1.0, 0.0, 0.75]);
-        let orphan = fo76_lighting_to_fo4_glow_buffer(&lighting, 1, 1, false).unwrap();
+        let orphan = fo76_lighting_to_fo4_glow_buffer(&lighting, 1, 1).unwrap();
         assert_eq!(decode_rgba(orphan), [0.75, 0.75, 0.75, 1.0]);
 
         let bundled = fo76_bundle_to_fo4_buffers(
@@ -1697,42 +1672,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            decode_rgba(fo76_lighting_to_fo4_glow_buffer(&lighting, 1, 1, false).unwrap()),
+            decode_rgba(fo76_lighting_to_fo4_glow_buffer(&lighting, 1, 1).unwrap()),
             decode_rgba(bundled.glow.unwrap()),
             "orphan _l must produce the same glow map the bundle path would"
         );
-
-        // `*_glow_l.dds` is authored with real colour in RGB; the named-glow exception must survive the orphan path too.
-        let out = fo76_lighting_to_fo4_glow_buffer(&rgba_bytes([0.5, 1.0, 0.0, 0.75]), 1, 1, true)
-            .unwrap();
-        assert_rgba_close(decode_rgba(out), [0.375, 0.75, 0.0, 1.0]);
-
-        assert!(is_named_glow_lighting_path(Path::new(
-            "Actors/Wendigo/wendigo_glow_l.dds"
-        )));
-        assert!(!is_named_glow_lighting_path(Path::new(
-            "Actors/Wendigo/wendigo_l.dds"
-        )));
-
-        let out = fo76_bundle_to_fo4_buffers(
-            &rgba_bytes([0.1, 0.2, 0.3, 0.4]),
-            &rgba_bytes([0.0, 0.0, 0.0, 1.0]),
-            &rgba_bytes([0.5, 1.0, 0.0, 0.75]),
-            1,
-            1,
-            1,
-            1,
-            1,
-            1,
-            TextureConversionParams {
-                preserve_lighting_rgb_for_glow: true,
-                ..TextureConversionParams::default()
-            },
-            true,
-        )
-        .unwrap();
-
-        assert_eq!(decode_rgba(out.glow.unwrap()), [0.375, 0.75, 0.0, 1.0]);
     }
 
     #[test]

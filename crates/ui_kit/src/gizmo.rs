@@ -47,6 +47,8 @@ pub struct GizmoManager {
     pub enabled: bool,
     /// The manipulate gizmo is shown only after W/E/R, until Escape or deselect.
     pub manipulate_active: bool,
+    /// Steps of a drag: units for a translation; the first value is degrees for a rotation and a factor for a scale.
+    pub snap: Option<[f32; 3]>,
     cube_view: Option<Mat4>,
 }
 
@@ -57,6 +59,7 @@ impl Default for GizmoManager {
             mode: Mode::Local,
             enabled: true,
             manipulate_active: false,
+            snap: None,
             cube_view: None,
         }
     }
@@ -96,7 +99,7 @@ impl GizmoManager {
                 self.mode,
                 &mut world,
                 None,
-                None,
+                self.snap.as_ref(),
                 None,
                 None,
             );
@@ -109,8 +112,13 @@ impl GizmoManager {
             .cube_view
             .get_or_insert_with(|| camera_to_cube_view(input.eye_from_target));
         let before = cube.to_cols_array();
-        gizmo.view_manipulate(
+        // The plain `view_manipulate` mirrors the cube until something has been manipulated: it goes by that projection.
+        gizmo.view_manipulate_with_camera(
             cube,
+            &input.projection,
+            self.operation,
+            self.mode,
+            &mut { Mat4::IDENTITY },
             input.distance,
             [x + width - CUBE_SIZE, y],
             [CUBE_SIZE, CUBE_SIZE],

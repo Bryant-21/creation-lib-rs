@@ -45,11 +45,11 @@ slots — the inputs do not map one-output-per-input:
 |---|---|---|
 | `_d` + `_r` + `_l` G(AO) | `_d` (diffuse) | metalness derived from `_r` folded into albedo, then AO term applied |
 | `_r` + `_l` R(smoothness) | `_s` (specgloss) | R = specular (from reflectance/metalness), G = gloss (from `_l` R), B = 0, A = 1 |
-| `_l` RGB × `_l` A(emissive mask) | `_g` (glow) | preserves the source glow color while masking transparent pixels, **only emitted when a glow output is requested** |
+| `_l` A(emissive mask) | `_g` (glow) | grey mask, also for textures named `*glow*`: their RGB is the same packed data, and the glow color is the material's emittance color. **Only emitted when a glow output is requested** |
 | `_n` | `_n` (normal) | signed→unsigned (`* 0.5 + 0.5`) |
 | `_l` B(SSS) | — | not consumed on the FO4 shader path |
 
-Because `_g` can be synthesized from `_l`'s optional alpha mask and color, an
+Because `_g` can be synthesized from `_l`'s optional alpha mask, an
 FO76 set with an `_l` may produce an FO4 `_g` that the FO4 base game often does
 not have for the same asset. That asymmetry is why base-game-dedup must compare
 **per output file**, not per texture group — see `phase/textures.rs`.

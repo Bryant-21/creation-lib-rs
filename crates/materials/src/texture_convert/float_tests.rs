@@ -12,31 +12,26 @@ fn fixture_outputs() -> Vec<u8> {
         let d = f32_vec_to_bytes(&fixture_pixels(width, height, 1));
         let r = f32_vec_to_bytes(&fixture_pixels(other_width, other_height, 2));
         let l = f32_vec_to_bytes(&fixture_pixels(other_width, other_height, 3));
-        for preserve_glow in [false, true] {
-            let mut params: TextureConversionParams =
-                TextureConversionParamsPayload::default().into();
-            params.preserve_lighting_rgb_for_glow = preserve_glow;
-            let out = fo76_bundle_to_fo4_buffers(
-                &d,
-                &r,
-                &l,
-                width,
-                height,
-                other_width,
-                other_height,
-                other_width,
-                other_height,
-                params,
-                true,
-            )
-            .unwrap();
-            bytes.extend(f32_vec_to_bytes(&out.diffuse));
-            bytes.extend(f32_vec_to_bytes(&out.specgloss));
-            bytes.extend(f32_vec_to_bytes(out.glow.as_ref().unwrap()));
-            bytes.extend(f32_vec_to_bytes(
-                &fo76_lighting_to_fo4_glow_buffer(&d, width, height, preserve_glow).unwrap(),
-            ));
-        }
+        let out = fo76_bundle_to_fo4_buffers(
+            &d,
+            &r,
+            &l,
+            width,
+            height,
+            other_width,
+            other_height,
+            other_width,
+            other_height,
+            TextureConversionParams::default(),
+            true,
+        )
+        .unwrap();
+        bytes.extend(f32_vec_to_bytes(&out.diffuse));
+        bytes.extend(f32_vec_to_bytes(&out.specgloss));
+        bytes.extend(f32_vec_to_bytes(out.glow.as_ref().unwrap()));
+        bytes.extend(f32_vec_to_bytes(
+            &fo76_lighting_to_fo4_glow_buffer(&d, width, height).unwrap(),
+        ));
         bytes.extend(f32_vec_to_bytes(
             &fo76_normal_to_fo4_buffer(&d, width, height).unwrap(),
         ));
@@ -102,6 +97,6 @@ fn float_kernels_match_pre_optimization_bytes() {
 fn typed_pixels_reject_invalid_lengths_and_dimensions() {
     assert!(fo76_normalized_normal_to_fo4_pixels(&[0.0; 3], 1, 1).is_err());
     assert!(passthrough_rgba_pixels(&[], 0, 1).is_err());
-    assert!(fo76_lighting_to_fo4_glow_pixels(&[], usize::MAX, 2, false).is_err());
+    assert!(fo76_lighting_to_fo4_glow_pixels(&[], usize::MAX, 2).is_err());
 }
 

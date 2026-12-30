@@ -86,7 +86,6 @@ pub fn compile(
     _flags: Option<&str>,
     script_docstring: &str,
     property_groups: &[ParsedGroup],
-    struct_names: &[String],
     source_script_name: Option<&str>,
 ) -> PexFilePayload {
     Codegen::new(
@@ -96,7 +95,6 @@ pub fn compile(
         profile,
         script_docstring,
         property_groups,
-        struct_names,
         source_script_name,
     )
     .run()
@@ -158,9 +156,6 @@ struct Codegen<'a> {
     ident_casing: HashMap<String, String>,
     /// `Group` declarations in source order for the FO4 debug property-group table, threaded from the parser.
     property_groups: &'a [ParsedGroup],
-    /// Same-script struct names (the parser discards struct bodies), used to qualify struct-typed fields as
-    /// `script#struct`.
-    struct_names: &'a [String],
     source_script_name: Option<&'a str>,
 }
 
@@ -172,7 +167,6 @@ impl<'a> Codegen<'a> {
         profile: GameProfile,
         script_docstring: &'a str,
         property_groups: &'a [ParsedGroup],
-        struct_names: &'a [String],
         source_script_name: Option<&'a str>,
     ) -> Self {
         let mut expr_ids = HashMap::new();
@@ -202,7 +196,7 @@ impl<'a> Codegen<'a> {
                         // Record the inherited type so reads don't spuriously cast.
                         members
                             .entry(p.name.to_lowercase())
-                            .or_insert_with(|| parse_ty(&p.ty));
+                            .or_insert_with(|| parse_ty(&resolver.qualify_type(&anc, &p.ty)));
                         if profile.inherited_auto_property_vars && has_flag(&p.flags, "Auto") {
                             prop_vars
                                 .entry(p.name.to_lowercase())
@@ -241,7 +235,6 @@ impl<'a> Codegen<'a> {
             held_guards: Vec::new(),
             script_docstring,
             property_groups,
-            struct_names,
             source_script_name,
             mangle_counter: 0,
             declared_locals: HashSet::new(),
@@ -382,14 +375,13 @@ impl<'a> Codegen<'a> {
             properties,
             states,
         };
-        // The parser discards struct bodies but keeps their names; `ScriptNode.structs` entries are added too.
-        let struct_names: HashSet<String> = self
-            .struct_names
+        let struct_types: HashMap<String, String> = self
+            .resolver
+            .struct_types(self.ast)
             .iter()
-            .map(|s| s.to_ascii_lowercase())
-            .chain(self.ast.structs.iter().map(|s| s.name.to_ascii_lowercase()))
+            .map(|(name, qualified)| (name.clone(), qualified.to_ascii_lowercase()))
             .collect();
-        apply_type_name_case(&mut object, &struct_names, self.resolver);
+        apply_type_name_case(&mut object, &struct_types, self.resolver);
 
         // FO4 debug property groups: each `Group` is a named entry; properties outside any group share the empty-name
         // group. Groups are emitted in the order of their first member property.
@@ -1397,7 +1389,26 @@ impl<'a> Codegen<'a> {
             return None;
         }
         let arr = self.lower_expr(object, line);
-        let lowered: Vec<PexValuePayload> = args.iter().map(|a| self.lower_expr(a, line)).collect();
+        let elem_ty = match (m.as_str(), self.type_of_expr(object)) {
+            ("find" | "rfind" | "add" | "insert", PapyrusType::Array(elem)) => *elem,
+            _ => PapyrusType::None,
+        };
+        let mut lowered: Vec<PexValuePayload> = Vec::with_capacity(args.len());
+        // Two-stage temps as in `build_call`: the element's CAST runs before the second argument, its temp is numbered after it.
+        let mut elem_cast = None;
+        for (i, arg) in args.iter().enumerate() {
+            let value = self.lower_expr(arg, line);
+            if i == 0 && would_cast(&self.type_of_expr(arg), &elem_ty) {
+                elem_cast = Some(self.instrs.len());
+                self.emit(OP_CAST, vec![ident(CAST_PLACEHOLDER), value.clone()], line);
+            }
+            lowered.push(value);
+        }
+        if let Some(cast) = elem_cast {
+            let dest = ident(&self.alloc_temp(&elem_ty));
+            self.instrs[cast].args[0] = dest.clone();
+            lowered[0] = dest;
+        }
         Some(match m.as_str() {
             "find" | "rfind" => {
                 let elem = lowered.first().cloned()?;
@@ -1677,9 +1688,8 @@ impl<'a> Codegen<'a> {
                     .iter()
                     .find(|f| f.name.eq_ignore_ascii_case(method))
                 {
-                    // Stock types another script's struct-returning function result as `owner#Struct`.
                     let mut sig = CalleeSig::from_def(f);
-                    sig.return_type = crate::source_resolver::qualify_owned_struct(&ast, &f.return_type);
+                    (sig.return_type, sig.params) = self.resolver.signature(&ast, f);
                     return Some(sig);
                 }
             }
@@ -2035,7 +2045,9 @@ impl<'a> Codegen<'a> {
     }
 
     fn alloc_temp(&mut self, ty: &PapyrusType) -> String {
-        let key = ty.to_string().to_lowercase();
+        // A struct's bare and qualified spellings share temps.
+        let ty = self.resolver.qualify_type(self.ast, &ty.to_string());
+        let key = ty.to_lowercase();
         if let Some(list) = self.unused_temps.get_mut(&key) {
             if !list.is_empty() {
                 return list.remove(0);
@@ -2046,7 +2058,7 @@ impl<'a> Codegen<'a> {
         let frame = self.block_stack.last_mut().unwrap();
         frame.temps.push(PexLocalPayload {
             name: name.clone(),
-            ty: ty.to_string(),
+            ty,
         });
         frame.ptemp.push((name.clone(), key));
         name
@@ -2578,78 +2590,71 @@ fn cased_type(ty: &str, parent: &str) -> String {
     }
 }
 
-/// Rewrites a same-script struct type reference to the stock spelling `script#Struct`. Namespaced object types also
-/// contain `:` and stay colon-separated unless proved to be structs.
+/// Rewrites a struct type reference to the stock spelling `script#Struct`. Namespaced object types also contain `:` and
+/// stay colon-separated unless proved to be structs.
 fn qualify_struct(
     ty: &str,
-    script: &str,
-    structs: &HashSet<String>,
+    structs: &HashMap<String, String>,
     resolver: &SourceResolver,
 ) -> String {
     if let Some(base) = ty.strip_suffix("[]") {
-        return format!("{}[]", qualify_struct(base, script, structs, resolver));
+        return format!("{}[]", qualify_struct(base, structs, resolver));
     }
     if let Some((owner, member)) = ty.rsplit_once(':') {
         if resolver.has_struct(owner, member) {
             return format!("{owner}#{member}");
         }
     }
-    if structs.contains(ty) {
-        return format!("{}#{}", script.to_ascii_lowercase(), ty);
-    }
-    ty.to_string()
+    structs.get(ty).cloned().unwrap_or_else(|| ty.to_string())
 }
 
 fn rw_ty(
     ty: &str,
     parent: &str,
-    script: &str,
-    structs: &HashSet<String>,
+    structs: &HashMap<String, String>,
     resolver: &SourceResolver,
 ) -> String {
-    qualify_struct(&cased_type(ty, parent), script, structs, resolver)
+    qualify_struct(&cased_type(ty, parent), structs, resolver)
 }
 
 fn case_fn_types(
     f: &mut PexFunctionPayload,
     parent: &str,
-    script: &str,
-    structs: &HashSet<String>,
+    structs: &HashMap<String, String>,
     resolver: &SourceResolver,
 ) {
-    f.return_type = rw_ty(&f.return_type, parent, script, structs, resolver);
+    f.return_type = rw_ty(&f.return_type, parent, structs, resolver);
     for p in &mut f.params {
-        p.ty = rw_ty(&p.ty, parent, script, structs, resolver);
+        p.ty = rw_ty(&p.ty, parent, structs, resolver);
     }
     for l in &mut f.locals {
-        l.ty = rw_ty(&l.ty, parent, script, structs, resolver);
+        l.ty = rw_ty(&l.ty, parent, structs, resolver);
     }
 }
 
 /// Applies the stock object-type lowercasing and struct qualification to every type string in the object.
-/// `structs` holds the lowercased same-script struct names.
+/// `structs` maps the lowercased struct names the script can use to their stock spelling.
 fn apply_type_name_case(
     obj: &mut PexObjectPayload,
-    structs: &HashSet<String>,
+    structs: &HashMap<String, String>,
     resolver: &SourceResolver,
 ) {
     let parent = obj.parent.clone();
-    let script = obj.name.clone();
     for v in &mut obj.variables {
-        v.ty = rw_ty(&v.ty, &parent, &script, structs, resolver);
+        v.ty = rw_ty(&v.ty, &parent, structs, resolver);
     }
     for p in &mut obj.properties {
-        p.ty = rw_ty(&p.ty, &parent, &script, structs, resolver);
+        p.ty = rw_ty(&p.ty, &parent, structs, resolver);
         if let Some(g) = p.getter.as_mut() {
-            case_fn_types(g, &parent, &script, structs, resolver);
+            case_fn_types(g, &parent, structs, resolver);
         }
         if let Some(s) = p.setter.as_mut() {
-            case_fn_types(s, &parent, &script, structs, resolver);
+            case_fn_types(s, &parent, structs, resolver);
         }
     }
     for st in &mut obj.states {
         for f in &mut st.functions {
-            case_fn_types(f, &parent, &script, structs, resolver);
+            case_fn_types(f, &parent, structs, resolver);
         }
     }
 }
@@ -2792,7 +2797,6 @@ mod tests {
         let parsed = crate::parser::parse_script(src);
         let script_docstring = parsed.script_docstring.clone();
         let property_groups = parsed.property_groups.clone();
-        let struct_names = parsed.struct_names.clone();
         let ast = parsed.ast.expect("parse");
         let resolver = SourceResolver::with_self_ast(imports, &ast);
         let profile = GameProfile::for_game(Game::Fo4);
@@ -2805,7 +2809,6 @@ mod tests {
             None,
             &script_docstring,
             &property_groups,
-            &struct_names,
             None,
         )
     }
@@ -2814,7 +2817,6 @@ mod tests {
         let parsed = crate::parser::parse_script(src);
         let script_docstring = parsed.script_docstring.clone();
         let property_groups = parsed.property_groups.clone();
-        let struct_names = parsed.struct_names.clone();
         let ast = parsed.ast.expect("parse");
         let resolver = SourceResolver::with_self_ast(&[], &ast);
         let profile = GameProfile::for_game(Game::Fo4);
@@ -2827,7 +2829,6 @@ mod tests {
             None,
             &script_docstring,
             &property_groups,
-            &struct_names,
             source_script_name,
         )
     }
@@ -2993,6 +2994,10 @@ mod tests {
             (
                 "Scriptname GArrMut\nFunction F(Int[] a)\n  a.Add(7)\n  a.Remove(0)\n  a.Clear()\nEndFunction\n",
                 include_bytes!("../tests/codegen_golden/GArrMut.pex"),
+            ),
+            (
+                "Scriptname GArrCast\nFunction F(Form[] a, Float[] b, Actor w, Int n)\n  a.Add(None)\n  a.Insert(w, n + 1)\n  Int x = a.Find(None, n + 1)\n  x = b.RFind(n)\nEndFunction\n",
+                include_bytes!("../tests/codegen_golden/GArrCast.pex"),
             ),
             (
                 "Scriptname GStruct\nStruct Point\n  Int X\n  Int Y\nEndStruct\nInt Function F()\n  Point p = new Point\n  p.X = 5\n  Return p.Y\nEndFunction\n",
@@ -3198,6 +3203,22 @@ mod tests {
         let ops = opcodes(fn_named(&p, "F"));
         assert!(ops.contains(&OP_STRUCTGET), "{ops:?}");
         assert_eq!(ops.iter().filter(|&&op| op == OP_PROPGET).count(), 1, "{ops:?}");
+    }
+
+    /// Bare names of a parent's struct, an imported one, and one another script knows through its own import.
+    #[test]
+    fn structs_of_parents_and_imports_match_the_exe_golden() {
+        let ours = compile_with_import_files(
+            "GStructUse",
+            &[
+                ("GStructHome.psc", "Scriptname GStructHome\nStruct Point\n  Int X\nEndStruct\n".into()),
+                ("GStructSize.psc", "Scriptname GStructSize\nStruct Size\n  Float W\nEndStruct\n".into()),
+                ("GStructImporter.psc", "Scriptname GStructImporter\nimport GStructHome\nPoint[] Property Path Auto\nPoint Function Mirror(Point p)\n  Return p\nEndFunction\n".into()),
+            ],
+            "Scriptname GStructUse extends GStructHome\nimport GStructSize\nSize held\nPoint Function F(GStructImporter o, Point[] all)\n  Point p = o.Mirror(None)\n  p.X = o.Path[0].X\n  held = new Size\n  held.W = p.X\n  all.Add(o.Mirror(p))\n  String label = \"w \" + held.W + o.Path[1].X\n  Return all[all.FindStruct(\"X\", 2)]\nEndFunction\n",
+        );
+        let theirs = crate::pex::parse_pex_bytes(include_bytes!("../tests/codegen_golden/GStructUse.pex")).expect("parse golden");
+        assert_eq!(canon(&ours), canon(&theirs));
     }
 
     #[test]

@@ -46,6 +46,8 @@ pub struct BridgeLookAt {
 #[derive(Debug, Clone)]
 pub struct BridgeFamily {
     pub clips: Vec<BridgeClip>,
+    /// The [`FamilySource::scene_clips`] the character lists, by stem.
+    pub scene_clips: BTreeMap<String, b21clip::Clip>,
     pub look_at: Option<BridgeLookAt>,
     pub head_bone: Option<String>,
 }
@@ -57,6 +59,8 @@ pub struct FamilySource<'a> {
     pub behavior_hkx: &'a [Vec<u8>],
     /// `meshes/animationdata/boundanims/anims_<project>.txt`, when the project has one.
     pub bound_anims: Option<&'a str>,
+    /// Stems wanted without a bridge role: furniture poses the caller ties to their furniture.
+    pub scene_clips: &'a [&'a str],
 }
 
 /// Every clip the behaviour graphs play that has a bridge role. `read_clip` gets the graph's
@@ -88,6 +92,7 @@ pub fn bridge_family(source: &FamilySource<'_>, read_clip: impl Fn(&str) -> Resu
     }
 
     let mut clips = Vec::new();
+    let mut scene_clips = BTreeMap::new();
     for (key, animation) in &animations {
         let stem = key.strip_suffix(graph::MIRRORED).unwrap_or(key);
         // A mirrored generator plays its clip as the mirror image; the mirrored clip is a clip of its own.
@@ -98,7 +103,8 @@ pub fn bridge_family(source: &FamilySource<'_>, read_clip: impl Fn(&str) -> Resu
         // Skyrim loads only the clips the character lists; shared behaviours also play other characters' clips.
         let Some(index) = names.iter().position(|name| graph::file_stem(name) == stem) else { continue };
         let context = contexts.get(key);
-        if roles::clip_role(stem, context, None).is_none() {
+        let scene = !mirrored && source.scene_clips.contains(&stem);
+        if !scene && roles::clip_role(stem, context, None).is_none() {
             continue;
         }
         let motion = bound.get(&(index as u32));
@@ -112,6 +118,10 @@ pub fn bridge_family(source: &FamilySource<'_>, read_clip: impl Fn(&str) -> Resu
             // A pair map that does not fit the skeleton loses only the mirrored clip, never the family.
             let Ok(clip) = skyrim::mirror_clip(&decoded.clip, &skeleton, mirror) else { continue };
             decoded.clip = clip;
+        }
+        if scene {
+            scene_clips.insert(stem.to_string(), decoded.clip);
+            continue;
         }
         let speed = root_speed(&decoded.clip);
         let Some(mut role) = roles::clip_role(stem, context, speed) else { continue };
@@ -147,7 +157,7 @@ pub fn bridge_family(source: &FamilySource<'_>, read_clip: impl Fn(&str) -> Resu
         .as_ref()
         .and_then(|look| look.bones.last().map(|bone| bone.bone.clone()))
         .or_else(|| skeleton.bone_names.iter().find(|name| name.to_ascii_lowercase().contains("head")).cloned());
-    Ok(BridgeFamily { clips, look_at, head_bone })
+    Ok(BridgeFamily { clips, scene_clips, look_at, head_bone })
 }
 
 /// The character's behaviour graph plus every behaviour it references, transitively. `read` gets project-relative

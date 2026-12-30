@@ -1164,14 +1164,19 @@ pub fn cut(source: &[u8], row: &Row, class: &Class) -> Result<Cut, String> {
     }
     let (lo, hi) = bounds(&points);
     let layers: BTreeSet<u32> = layers.into_iter().collect();
-    let runtime = json!({
+    let merged = layers.len() == 1 && layers.contains(&STATIC_LAYER);
+    let mut runtime = json!({
         "class": row.class,
         "mass": round(bodies.iter().map(|b| b.mass).sum(), 2),
         "collides": collision.iter().any(|(fixed, _)| *fixed),
-        "merged": layers.len() == 1 && layers.contains(&STATIC_LAYER),
+        "merged": merged,
         "solids": solids(felt),
         "shapes": signature(&shapes),
     });
+    if merged {
+        // Which triangles of a cell's merged collision are this model's.
+        runtime["corners"] = json!(unique_rows(collision.iter().flat_map(|(_, t)| t.iter().flatten().copied()), 1).concat());
+    }
     let pieces = pieces
         .iter()
         .zip(&bodies)

@@ -83,6 +83,8 @@ const FO4_LEGACY_PP_SHADER_FLAGS_1_MASK: u64 = (1 << 0)
     | (1 << 27)
     | (1 << 29)
     | (1 << 31);
+// No_LOD_Land_Blend (1 << 14) stays out: FO4 ships no such shader with a glow map, alpha test, skin or reflection, and
+// never draws a shape that asks for one.
 const FO4_LEGACY_PP_SHADER_FLAGS_2_MASK: u64 = (1 << 0)
     | (1 << 1)
     | (1 << 2)
@@ -92,7 +94,6 @@ const FO4_LEGACY_PP_SHADER_FLAGS_2_MASK: u64 = (1 << 0)
     | (1 << 11)
     | (1 << 12)
     | (1 << 13)
-    | (1 << 14)
     | (1 << 16)
     | (1 << 19);
 const FO4_TALL_GRASS_SHADER_FLAGS_1: u64 = SLSF1_SPECULAR
@@ -1314,9 +1315,14 @@ fn convert_nif_file_impl(
         let step_started = Instant::now();
         normalize_fo76_animation_contract(&mut nif, &mut report);
         normalize_fo76_light_dimmer_tangents(&mut nif, &mut report);
+        scale_fo76_photometric_lights(&mut nif, &mut report);
         report.record_timing_ms("fo76_animation_contract", step_started);
     }
     if target_game == "fo4" {
+        let step_started = Instant::now();
+        repair_nameless_sequence_entries(&mut nif, &mut report);
+        split_shared_shaders(&mut nif, &mut report);
+        report.record_timing_ms("mod_model_faults", step_started);
         let step_started = Instant::now();
         mark_skinned_shape_shaders(&mut nif);
         report.record_timing_ms("mark_skinned_shape_shaders_final", step_started);
@@ -1679,7 +1685,7 @@ fn add_skyrim_naked_feet(
 }
 
 /// FO3/FNV body meshes carry geometry their engine shows only on demand: meat caps (dismember partitions 100-299) and the
-/// `PipBoyOn` wrist. FO4 draws every shape and takes caps from the BPTD, so these shapes are unlinked and left for the
+/// `PipBoyOn` wrist, often with an exporter suffix (`pipboyon:0`, `pipboyon1:0`). FO4 draws every shape and takes caps from the BPTD, so these shapes are unlinked and left for the
 /// orphan prune.
 fn drop_legacy_engine_toggled_shapes(nif: &mut NifFile, report: &mut ConvertFileReport) {
     let is_cap_partition = |part: &NifValue| match part {
@@ -1690,7 +1696,7 @@ fn drop_legacy_engine_toggled_shapes(nif: &mut NifFile, report: &mut ConvertFile
         .blocks
         .iter()
         .filter(|shape| {
-            if matches!(shape.get_field("Name"), Some(NifValue::String(name)) if name.trim_end_matches('\0').eq_ignore_ascii_case("pipboyon")) {
+            if matches!(shape.get_field("Name"), Some(NifValue::String(name)) if name.get(..8).is_some_and(|start| start.eq_ignore_ascii_case("pipboyon"))) {
                 return true;
             }
             let Some(NifValue::Ref(skin)) = shape.get_field("Skin Instance") else { return false };
@@ -1803,7 +1809,7 @@ fn rebind_translated_skin(
     let power_armor = options.power_armor_piece.filter(|_| legacy_head && !first_person);
     // Power armor's head is the frame's, not the converted face: the retarget moves it with the head joint.
     let head_fit = match source_game {
-        "skyrimse" => crate::tes_shield::skyrim_head_part_fit(source_path),
+        "skyrimse" => crate::tes_shield::skyrim_head_fit(source_path, options.child_model),
         _ => crate::tes_shield::legacy_head_fit(source_game, options.child_model),
     };
     if let Some(fit) = head_fit.filter(|_| !first_person && power_armor.is_none()) {
@@ -2192,6 +2198,130 @@ fn normalize_fo76_light_dimmer_tangents(nif: &mut NifFile, report: &mut ConvertF
     }
 }
 
+/// FO76 keeps a model light's dimmer in candela, FO4 as a factor near 1. Same relation as the `FNAM` of a converted
+/// `LIGH`: 1.0 is 5 lux at the light's radius.
+fn scale_fo76_photometric_lights(nif: &mut NifFile, report: &mut ConvertFileReport) {
+    // shortcut: weaker lights keep their value, FO4's own explosions reach 11; lower it once one of them is proven too bright
+    const FO4_BRIGHTEST: f64 = 12.0;
+    const UNITS_PER_METRE: f64 = 69.99;
+    let mut scaled = HashSet::new();
+    let mut lights = 0;
+    for id in 0..nif.blocks.len() {
+        let light = &nif.blocks[id];
+        if !matches!(light.type_name.as_str(), "NiPointLight" | "NiSpotLight") {
+            continue;
+        }
+        let Some(NifValue::Struct(specular)) = light.get_field("Specular Color") else {
+            continue;
+        };
+        // The radius sits in the specular color's red.
+        let radius = value_f64(specular.get("r")).unwrap_or(0.0);
+        if radius <= 0.0 {
+            continue;
+        }
+        let interpolators = light_dimmer_interpolators(nif, light);
+        let peak = interpolators
+            .iter()
+            .flat_map(|&interpolator| dimmer_curve_values(nif, interpolator))
+            .chain(value_f64(light.get_field("Dimmer")))
+            .fold(0.0, f64::max);
+        if peak <= FO4_BRIGHTEST {
+            continue;
+        }
+        let factor = 1.0 / (5.0 * (radius / UNITS_PER_METRE).powi(2));
+        scale_float(nif.blocks[id].get_field_mut("Dimmer"), factor);
+        for interpolator in interpolators {
+            if !scaled.insert(interpolator) {
+                continue;
+            }
+            // An interpolator without a value holds the lowest float.
+            if value_f64(nif.blocks[interpolator].get_field("Value")).is_some_and(|v| v > 0.0) {
+                scale_float(nif.blocks[interpolator].get_field_mut("Value"), factor);
+            }
+            let Some(data) = field_ref(&nif.blocks[interpolator], "Data").filter(|&d| d >= 0) else {
+                continue;
+            };
+            if !scaled.insert(data as usize) {
+                continue;
+            }
+            let Some(NifValue::Struct(group)) =
+                nif.blocks.get_mut(data as usize).and_then(|block| block.get_field_mut("Data"))
+            else {
+                continue;
+            };
+            if let Some(NifValue::Array(keys)) = group.get_mut("Keys") {
+                for key in keys {
+                    if let NifValue::Struct(key) = key {
+                        for field in ["Value", "Forward", "Backward"] {
+                            scale_float(key.get_mut(field), factor);
+                        }
+                    }
+                }
+            }
+        }
+        lights += 1;
+    }
+    if lights > 0 {
+        report.changes.push(format!(
+            "FO76 light intensity: {lights} model light(s) brought from candela to FO4's dimmer"
+        ));
+    }
+}
+
+fn scale_float(value: Option<&mut NifValue>, factor: f64) {
+    if let Some(NifValue::Float(value)) = value {
+        *value *= factor;
+    }
+}
+
+fn light_dimmer_interpolators(nif: &NifFile, light: &NifBlock) -> BTreeSet<usize> {
+    const DIMMER: &str = "NiLightDimmerController";
+    let mut found = BTreeSet::new();
+    let mut seen = HashSet::new();
+    let mut next = field_ref(light, "Controller");
+    while let Some(controller) =
+        next.filter(|&id| id >= 0 && seen.insert(id)).and_then(|id| nif.get_block(id as usize))
+    {
+        if controller.type_name == DIMMER {
+            found.extend(field_ref(controller, "Interpolator"));
+        }
+        next = field_ref(controller, "Next Controller");
+    }
+    if let Some(name) = string_field(light, "Name").filter(|name| !name.is_empty()) {
+        for sequence in nif.blocks.iter().filter(|block| block.type_name == "NiControllerSequence") {
+            for entry in value_array(sequence.get_field("Controlled Blocks")) {
+                let NifValue::Struct(entry) = entry else { continue };
+                let is = |field: &str, wanted: &str| {
+                    entry.get(field).and_then(nif_value_string).is_some_and(|text| text == wanted)
+                };
+                if is("Node Name", &name) && is("Controller Type", DIMMER) {
+                    found.extend(value_ref(entry.get("Interpolator")));
+                }
+            }
+        }
+    }
+    found
+        .into_iter()
+        .filter(|&id| id >= 0)
+        .map(|id| id as usize)
+        .filter(|&id| nif.get_block(id).is_some_and(|block| block.type_name == "NiFloatInterpolator"))
+        .collect()
+}
+
+fn dimmer_curve_values(nif: &NifFile, interpolator: usize) -> Vec<f64> {
+    let block = &nif.blocks[interpolator];
+    let mut values: Vec<f64> = value_f64(block.get_field("Value")).into_iter().collect();
+    let data = field_ref(block, "Data").filter(|&id| id >= 0).and_then(|id| nif.get_block(id as usize));
+    if let Some(NifValue::Struct(group)) = data.and_then(|data| data.get_field("Data")) {
+        for key in value_array(group.get("Keys")) {
+            if let NifValue::Struct(key) = key {
+                values.extend(value_f64(key.get("Value")));
+            }
+        }
+    }
+    values
+}
+
 fn normalize_fo76_animation_contract(nif: &mut NifFile, report: &mut ConvertFileReport) {
     let manager_ids = nif
         .blocks
@@ -2317,6 +2447,7 @@ fn normalize_fo76_animation_contract(nif: &mut NifFile, report: &mut ConvertFile
             sequence.set_field("Controlled Blocks", NifValue::Array(entries));
         }
 
+        let root_controlled = controlled_targets.remove(&0);
         let target_ids = controlled_targets.into_iter().collect::<Vec<_>>();
         let objects = target_ids
             .iter()
@@ -2373,10 +2504,7 @@ fn normalize_fo76_animation_contract(nif: &mut NifFile, report: &mut ConvertFile
             {
                 continue;
             }
-            let targets = target_ids
-                .iter()
-                .map(|target| NifValue::Ref(*target as i32))
-                .collect::<Vec<_>>();
+            let targets = crate::validation::extra_target_list(root_controlled, &target_ids);
             let differs = nif
                 .get_block(multitarget_id)
                 .and_then(|block| block.get_field("Extra Targets"))
@@ -3724,6 +3852,78 @@ fn name_unnamed_av_objects(nif: &mut NifFile, report: &mut ConvertFileReport) {
     }
     if named > 0 {
         report.changes.push(format!("Named {named} unnamed scene object(s) for FO4 actor pick-node scans"));
+    }
+}
+
+/// A mod's animation entry may name no node: the game it was made for finds the node through the entry's controller. FO4 looks
+/// it up by name and crashes without one, so the entry gets its node's name, or goes when nothing says which node it moves.
+fn repair_nameless_sequence_entries(nif: &mut NifFile, report: &mut ConvertFileReport) {
+    let (mut named, mut dropped) = (0usize, 0usize);
+    for id in 0..nif.blocks.len() {
+        let Some(NifValue::Array(entries)) = nif.blocks[id].get_field("Controlled Blocks") else { continue };
+        let nameless = |entry: &NifValue| !matches!(entry, NifValue::Struct(fields) if fields.get("Node Name").and_then(nif_value_string).is_some());
+        if !entries.iter().any(nameless) {
+            continue;
+        }
+        let mut kept = Vec::with_capacity(entries.len());
+        for entry in entries {
+            if !nameless(entry) {
+                kept.push(entry.clone());
+                continue;
+            }
+            let NifValue::Struct(fields) = entry else { continue };
+            let Some(name) = value_ref(fields.get("Controller")).and_then(|controller| driven_node_name(nif, controller)) else {
+                dropped += 1;
+                continue;
+            };
+            let mut fields = fields.clone();
+            fields.insert("Node Name".to_string(), NifValue::String(name));
+            kept.push(NifValue::Struct(fields));
+            named += 1;
+        }
+        nif.blocks[id].set_field("Num Controlled Blocks", NifValue::UInt(kept.len() as u64));
+        nif.blocks[id].set_field("Controlled Blocks", NifValue::Array(kept));
+    }
+    if named + dropped > 0 {
+        report.changes.push(format!("Animation entries that name no node: {named} got their node's name, {dropped} dropped"));
+    }
+}
+
+fn driven_node_name(nif: &NifFile, controller: i32) -> Option<String> {
+    let controller = usize::try_from(controller).ok().and_then(|id| nif.get_block(id))?;
+    // Its target is only the first of the nodes it moves.
+    if controller.type_name == "NiMultiTargetTransformController" {
+        return None;
+    }
+    let target = field_ref(controller, "Target").and_then(|id| usize::try_from(id).ok()).and_then(|id| nif.get_block(id));
+    target
+        .filter(|target| crate::schema::SCHEMA.is_subtype_of(&target.type_name, "NiAVObject"))
+        .and_then(|target| string_field(target, "Name"))
+        // A material's controller targets the property, which is gone by now.
+        .or_else(|| legacy_controller_shapes(controller).into_iter().next())
+        .filter(|name| !name.is_empty())
+}
+
+/// FO4 hangs while drawing shapes that share one shader block; FNV and FO3 models may share one, particle systems included.
+fn split_shared_shaders(nif: &mut NifFile, report: &mut ConvertFileReport) {
+    let mut taken = HashSet::new();
+    let mut copies = 0usize;
+    for id in 0..nif.blocks.len() {
+        if !crate::schema::SCHEMA.is_subtype_of(&nif.blocks[id].type_name, "NiAVObject") {
+            continue;
+        }
+        let Some(shader) = field_ref(&nif.blocks[id], "Shader Property").and_then(|shader| usize::try_from(shader).ok()) else { continue };
+        if shader >= nif.blocks.len() || taken.insert(shader) {
+            continue;
+        }
+        let copy = clone_nif_block(nif, shader);
+        // A controller drives one shader only.
+        nif.blocks[copy].set_field("Controller", NifValue::Ref(-1));
+        nif.blocks[id].set_field("Shader Property", NifValue::Ref(copy as i32));
+        copies += 1;
+    }
+    if copies > 0 {
+        report.changes.push(format!("Shapes sharing a shader block: {copies} got their own"));
     }
 }
 
@@ -6610,12 +6810,19 @@ fn source_bgsm_shader_flags(
     material_path: &str,
     source_material_dir: Option<&Path>,
 ) -> Option<SourceBgsmShaderFlags> {
-    let Some((bytes, relative, _resolved)) =
+    let Some((bytes, relative, resolved)) =
         read_source_material(material_path, source_material_dir)
     else {
         return None;
     };
-    let bgsm = materials_native::bgsm::parse(&bytes).ok()?;
+    let mut bgsm = materials_native::bgsm::parse(&bytes).ok()?;
+    materials_native::convert::drop_unlit_fo76_emission(
+        &mut bgsm,
+        &relative,
+        &resolved,
+        materials_native::convert::Game::Fo76,
+        materials_native::convert::Game::Fo4,
+    );
     let glow_map = materials_native::convert::source_bgsm_enables_fo4_glowmap(&bgsm, &relative);
     Some(SourceBgsmShaderFlags {
         glow_map,
@@ -6634,6 +6841,13 @@ fn converted_source_bgsm_texture_paths(
     let mut bgsm = materials_native::bgsm::parse(&bytes).ok()?;
     materials_native::convert::repair_missing_fo76_smoothspec_from_specular(
         &mut bgsm,
+        &resolved,
+        materials_native::convert::Game::Fo76,
+        materials_native::convert::Game::Fo4,
+    );
+    materials_native::convert::drop_unlit_fo76_emission(
+        &mut bgsm,
+        &relative,
         &resolved,
         materials_native::convert::Game::Fo76,
         materials_native::convert::Game::Fo4,
@@ -9998,12 +10212,12 @@ fn regenerate_fo4_collision(nif: &mut NifFile, source_game: &str, report: &mut C
     }
 
     let collision_intent = nif_collision_intent(nif);
-    let visible = crate::skyrim_collision::VisibleFacets::new(collect_visible_facets(nif));
     // Read before the strip; stepped flights the decode finds are added below.
     let mut source_stairs = crate::legacy_stairs::source_has_stairs_material(nif);
     // Nothing in this loop touches a `Children` list. A SCOL has thousands of collision objects,
     // and a parent map per object made its conversion quadratic.
     let parents = nif.parent_map();
+    let visible = crate::skyrim_collision::VisibleFacets::new(collect_visible_facets(nif, &parents));
     let sequenced: HashSet<String> = nif
         .blocks
         .iter()
@@ -10038,9 +10252,8 @@ fn regenerate_fo4_collision(nif: &mut NifFile, source_game: &str, report: &mut C
         // The source shape chain is about to be stripped, so decode it now. A failure falls back to the
         // visible-mesh AABB rather than dropping collision.
         let decoded = if dynamic_collision.is_none() {
-            let rotation = nif.world_transform_in(&parents, parent_ref as usize).rotation;
-            let up = [rotation[2][0] as f32, rotation[2][1] as f32, rotation[2][2] as f32];
-            decode_legacy_source_shape(nif, &collision, source_game, &parent, &visible, up, report)
+            let world = nif.world_transform_in(&parents, parent_ref as usize);
+            decode_legacy_source_shape(nif, &collision, source_game, &parent, &visible, &world, report)
         } else {
             None
         };
@@ -10230,7 +10443,7 @@ fn decode_legacy_source_shape(
     source_game: &str,
     parent: &NifBlock,
     visible: &crate::skyrim_collision::VisibleFacets,
-    up: [f32; 3],
+    world: &crate::operations::nif_file_ext::Transform,
     report: &mut ConvertFileReport,
 ) -> Option<Vec<crate::legacy_stairs::SplitBody>> {
     if !matches!(source_game, "fnv" | "fo3") {
@@ -10242,7 +10455,7 @@ fn decode_legacy_source_shape(
         body_id,
         LEGACY_HAVOK_UNIT_SCALE,
         visible,
-        up,
+        world,
         parent.get_field("Children").is_some(),
     ) {
         Ok(bodies) => Some(bodies),
@@ -10529,9 +10742,9 @@ fn box_collision_shape(vertices: &[[f32; 3]]) -> Option<MultiBodyShape> {
     })
 }
 
-/// Render-mesh facets in FO4 Havok units, used to decide which way a converted collision surface faces. Runs
-/// after `strips_to_tri_shape`, so the geometry is already `BSTriShape`.
-fn collect_visible_facets(nif: &NifFile) -> Vec<crate::skyrim_collision::VisibleFacet> {
+/// Render-mesh facets in root space and FO4 Havok units, used to decide which way a converted collision surface faces.
+/// Runs after `strips_to_tri_shape`, so the geometry is already `BSTriShape`.
+fn collect_visible_facets(nif: &NifFile, parents: &HashMap<usize, usize>) -> Vec<crate::skyrim_collision::VisibleFacet> {
     let mut facets = Vec::new();
     for block in &nif.blocks {
         if !matches!(
@@ -10540,6 +10753,7 @@ fn collect_visible_facets(nif: &NifFile) -> Vec<crate::skyrim_collision::Visible
         ) {
             continue;
         }
+        let world = nif.world_transform_in(parents, block.block_id);
         let vertices: Vec<[f32; 3]> = value_slice(block.get_field("Vertex Data"))
             .iter()
             .filter_map(|vertex| match vertex {
@@ -10548,7 +10762,7 @@ fn collect_visible_facets(nif: &NifFile) -> Vec<crate::skyrim_collision::Visible
                     .and_then(|value| vec3_value(Some(value))),
                 _ => None,
             })
-            .map(|vertex| vertex.map(|value| value / HAVOK_SCALE))
+            .map(|vertex| world.apply(vertex.map(f64::from)).map(|value| value as f32 / HAVOK_SCALE))
             .collect();
         if vertices.len() < 3 {
             continue;
@@ -10765,6 +10979,8 @@ fn deduplicate_fo76_exact_vertices(nif: &mut NifFile, report: &mut ConvertFileRe
             *counts.entry(skin).or_default() += 1;
             counts
         });
+    // Their BSPositionData lists every vertex, and the game takes its triangle indices at Num Vertices * 6.
+    let emitter_shape_ids = particle_emitter_shape_ids(nif);
     let shape_ids = nif
         .blocks
         .iter()
@@ -10775,6 +10991,7 @@ fn deduplicate_fo76_exact_vertices(nif: &mut NifFile, report: &mut ConvertFileRe
             )
         })
         .map(|block| block.block_id)
+        .filter(|id| !emitter_shape_ids.contains(id))
         .collect::<Vec<_>>();
     let mut shapes = 0usize;
     let mut removed = 0usize;
@@ -13722,6 +13939,83 @@ mod tests {
     }
 
     #[test]
+    fn nameless_animation_entries_and_shared_shaders_of_a_mod_model_are_repaired() {
+        let text = |value: &str| NifValue::String(value.to_string());
+        let refs = |ids: &[usize]| NifValue::Array(ids.iter().map(|id| NifValue::Ref(*id as i32)).collect());
+        let mut nif = NifFile::new("fnv");
+        let mut add = |kind: &str, fields: Vec<(&str, NifValue)>| {
+            let id = nif.add_block(kind, None);
+            for (name, value) in fields {
+                nif.blocks[id].set_field(name, value);
+            }
+            id
+        };
+        let unnamed = add("NiNode", vec![]);
+        let shader = add("BSShaderPPLightingProperty", vec![]);
+        let geometry = add("NiTriShapeData", vec![
+            ("Num Vertices", NifValue::UInt(3)),
+            ("Has Vertices", NifValue::Bool(true)),
+            ("Vertices", NifValue::Array(vec![NifValue::Vec3([0.0; 3]), NifValue::Vec3([1.0, 0.0, 0.0]), NifValue::Vec3([0.0, 1.0, 0.0])])),
+            ("Num Triangles", NifValue::UInt(1)),
+            ("Num Triangle Points", NifValue::UInt(3)),
+            ("Has Triangles", NifValue::Bool(true)),
+            ("Triangles", NifValue::Array(vec![triangle(0, 1, 2)])),
+        ]);
+        let shapes = ["Left", "Right"].map(|name| {
+            add("NiTriShape", vec![
+                ("Name", text(name)), ("Data", NifValue::Ref(geometry as i32)), ("Num Properties", NifValue::UInt(1)), ("Properties", refs(&[shader])),
+            ])
+        });
+        let sparks = add("NiParticleSystem", vec![("Name", text("Sparks")), ("Num Properties", NifValue::UInt(1)), ("Properties", refs(&[shader]))]);
+        let interpolators = [(); 3].map(|()| add("NiTransformInterpolator", vec![]));
+        let controller = add("NiTransformController", vec![("Flags", NifValue::UInt(0x2C)), ("Target", NifValue::Ref(unnamed as i32))]);
+        let several = add("NiMultiTargetTransformController", vec![("Flags", NifValue::UInt(0x2C)), ("Target", NifValue::Ref(shapes[0] as i32))]);
+        let entry = |interpolator: usize, controller: i32, node: NifValue| {
+            NifValue::Struct(IndexMap::from([
+                ("Interpolator".to_string(), NifValue::Ref(interpolator as i32)),
+                ("Controller".to_string(), NifValue::Ref(controller)),
+                ("Node Name".to_string(), node),
+                ("Controller Type".to_string(), text("NiTransformController")),
+            ]))
+        };
+        let entries = vec![
+            entry(interpolators[0], controller as i32, NifValue::Null),
+            entry(interpolators[1], several as i32, NifValue::Null),
+            entry(interpolators[2], -1, NifValue::Null),
+            entry(interpolators[2], -1, text("Left")),
+        ];
+        let sequence = add("NiControllerSequence", vec![
+            ("Name", text("Open")), ("Num Controlled Blocks", NifValue::UInt(4)), ("Controlled Blocks", NifValue::Array(entries)),
+        ]);
+        let manager = add("NiControllerManager", vec![("Num Controller Sequences", NifValue::UInt(1)), ("Controller Sequences", refs(&[sequence]))]);
+        let root = add("BSFadeNode", vec![
+            ("Name", text("Crate")), ("Controller", NifValue::Ref(manager as i32)),
+            ("Num Children", NifValue::UInt(4)), ("Children", refs(&[unnamed, shapes[0], shapes[1], sparks])),
+        ]);
+        nif.header.footer_roots = vec![root as i32];
+
+        let temp = tempfile::tempdir().unwrap();
+        let (source, output) = (temp.path().join("crate.nif"), temp.path().join("crate-fo4.nif"));
+        std::fs::write(&source, nif.to_bytes().unwrap()).unwrap();
+        let report = convert_nif_file(&source, &output, "fnv", "fo4", None, &ConvertFileOptions::default()).unwrap();
+        assert!(report.supported && report.errors.is_empty(), "{:?}", report.errors);
+        let bytes = std::fs::read(&output).unwrap();
+        assert_eq!(crate::fo4_layout::faults(&bytes).unwrap(), Vec::<String>::new());
+
+        let converted = NifFile::from_bytes(&bytes, None).unwrap();
+        let sequence = converted.blocks.iter().find(|block| block.type_name == "NiControllerSequence").unwrap();
+        let names = value_array(sequence.get_field("Controlled Blocks")).iter().map(|entry| {
+            let NifValue::Struct(fields) = entry else { panic!() };
+            nif_value_string(&fields["Node Name"]).unwrap().to_owned()
+        }).collect::<Vec<_>>();
+        assert_eq!(names.len(), 2, "the entries without a node to name are dropped: {names:?}");
+        assert!(converted.blocks.iter().any(|block| block.type_name == "NiNode" && string_field(block, "Name").as_ref() == Some(&names[0])), "{names:?}");
+        assert_eq!(names[1], "Left");
+        let shaders = converted.blocks.iter().filter_map(|block| field_ref(block, "Shader Property")).filter(|id| *id >= 0).collect::<Vec<_>>();
+        assert_eq!((shaders.len(), shaders.iter().collect::<HashSet<_>>().len()), (3, 3), "both shapes and the particles draw");
+    }
+
+    #[test]
     fn fo76_sky_shaders_get_fo4_flags_and_broken_shapes_come_out_empty() {
         let mut nif = NifFile::new("fo4");
         let sky = nif.add_block("BSSkyShaderProperty", None);
@@ -13917,6 +14211,14 @@ mod tests {
         nif.blocks[shape_id].set_field("Triangles", NifValue::Array(vec![test_triangle(0, 1, 5)]));
         nif.blocks[shape_id].set_field("Num Triangles", NifValue::UInt(1));
         nif.blocks[shape_id].set_field("Data Size", NifValue::UInt(0));
+
+        {
+            let mut nif = nif.clone();
+            let emitter = nif.add_block("NiPSysMeshEmitter", None);
+            nif.blocks[emitter].set_field("Emitter Meshes", NifValue::Array(vec![NifValue::Ref(shape_id as i32)]));
+            deduplicate_fo76_exact_vertices(&mut nif, &mut ConvertFileReport::default());
+            assert_eq!(value_u64(nif.blocks[shape_id].get_field("Num Vertices")), Some(6));
+        }
 
         let mut report = ConvertFileReport::default();
         deduplicate_fo76_exact_vertices(&mut nif, &mut report);
@@ -18906,7 +19208,7 @@ mod tests {
     /// mesh then uses the converted forestrocks01 material that `material_source_overrides` emits at the temp_groundtexture01
     /// output path.
     #[test]
-    fn skyrim_hair_moves_onto_fo4s_head_bone_and_bodies_and_helmets_stay() {
+    fn skyrim_hair_and_headgear_move_onto_fo4s_head_bone_and_bodies_stay() {
         const SKYRIM_HEAD: [f32; 3] = [0.0, -1.5475, 120.3436];
         const FO4_HEAD: [f32; 3] = [0.0, -0.8818, 120.8437];
         let add = |a: [f32; 3], b: [f32; 3]| -> [f32; 3] { std::array::from_fn(|k| a[k] + b[k]) };
@@ -18926,7 +19228,7 @@ mod tests {
         let options = ConvertFileOptions { target_skeleton: Some(skeleton_path), ..Default::default() };
 
         let raw = [1.0, 6.0, 8.0];
-        let placed = |source: &str| {
+        let placed_with = |source: &str, options: &ConvertFileOptions| {
             let mut nif = NifFile::new("fo4");
             let bone = head_bone(&mut nif, SKYRIM_HEAD);
             let skin = nif.add_block("BSSkin::Instance", None);
@@ -18939,17 +19241,23 @@ mod tests {
                 ("Bone Indices".to_string(), NifValue::Array(vec![NifValue::UInt(0)])),
             ]))]));
             let mut report = ConvertFileReport::default();
-            rebind_translated_skin(&mut nif, Path::new(source), &options, &mut report, "skyrimse");
+            rebind_translated_skin(&mut nif, Path::new(source), options, &mut report, "skyrimse");
             assert!(report.warnings.is_empty(), "{source}: {:?}", report.warnings);
             crate::operations::access::vertex_positions(&nif.blocks[shape]).unwrap()[0]
         };
+        let placed = |source: &str| placed_with(source, &options);
         let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3);
         for part in [r"meshes\actors\character\Character Assets\Hair\Male\Hair01.nif", "meshes/actors/character/character assets/beards/beard01.nif", "meshes/actors/character/character assets/faceparts/malebrows.nif", "meshes/actors/dlc01/character/hair/hair.nif"] {
             assert!(close(placed(part), add(raw, FO4_HEAD)), "{part}: {:?}", placed(part));
         }
-        for other in ["meshes/actors/character/character assets/malebody_1.nif", "meshes/armor/iron/male/helmet.nif"] {
-            assert!(close(placed(other), add(raw, SKYRIM_HEAD)), "{other}: {:?}", placed(other));
-        }
+        let body = "meshes/actors/character/character assets/malebody_1.nif";
+        assert!(close(placed(body), add(raw, SKYRIM_HEAD)), "{:?}", placed(body));
+        let helmet = "meshes/armor/iron/male/helmet.nif";
+        let middle = [0.0, 1.5, 4.5];
+        let larger: [f32; 3] = std::array::from_fn(|k| middle[k] + (raw[k] - middle[k]) * 1.04);
+        assert!(close(placed(helmet), add(larger, FO4_HEAD)), "{:?}", placed(helmet));
+        let child = ConvertFileOptions { child_model: true, ..options.clone() };
+        assert!(close(placed_with(helmet, &child), add(raw, SKYRIM_HEAD)), "a child keeps FO4's head");
     }
 
     #[test]
@@ -19388,16 +19696,18 @@ mod tests {
         let cap = shape("MeatCapNeckBody", &[201]);
         let limb_caps = shape("limbcaps", &[103, 105, 107, 110]);
         let pipboy_on = shape("pipboyon", &[3]);
+        let suffixed_pipboy_on = shape("PipBoyOn1:0", &[3]);
+        let pipboy_off = shape("pipboyoff:0", &[3]);
         let body = shape("UpperBody", &[10, 3000, 5000, 0]);
-        let children = [cap, limb_caps, pipboy_on, body].map(|id| NifValue::Ref(id as i32)).to_vec();
-        nif.blocks[0].set_field("Num Children", NifValue::UInt(4));
+        let children = [cap, limb_caps, pipboy_on, suffixed_pipboy_on, pipboy_off, body].map(|id| NifValue::Ref(id as i32)).to_vec();
+        nif.blocks[0].set_field("Num Children", NifValue::UInt(6));
         nif.blocks[0].set_field("Children", NifValue::Array(children));
         let mut report = ConvertFileReport::default();
 
         drop_legacy_engine_toggled_shapes(&mut nif, &mut report);
 
-        assert_eq!(nif.blocks[0].get_field("Children"), Some(&NifValue::Array(vec![NifValue::Ref(body as i32)])));
-        assert_eq!(nif.blocks[0].get_field("Num Children"), Some(&NifValue::UInt(1)));
+        assert_eq!(nif.blocks[0].get_field("Children"), Some(&NifValue::Array(vec![NifValue::Ref(pipboy_off as i32), NifValue::Ref(body as i32)])));
+        assert_eq!(nif.blocks[0].get_field("Num Children"), Some(&NifValue::UInt(2)));
 
         // The converted body keeps a stale legacy `Data` index; the prune must not follow it.
         nif.blocks[body].type_name = "BSSubIndexTriShape".to_string();
@@ -19408,7 +19718,7 @@ mod tests {
             Some(NifValue::String(name)) if !name.is_empty() => Some(name.as_str()),
             _ => None,
         }).collect();
-        assert_eq!(names, ["UpperBody"]);
+        assert_eq!(names, ["pipboyoff:0", "UpperBody"]);
     }
 
     #[test]

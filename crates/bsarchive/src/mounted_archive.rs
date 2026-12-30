@@ -46,7 +46,7 @@ struct Chunk {
 
 impl MountedArchive {
     pub fn open(path: &Path) -> Result<(Self, Vec<(String, u64)>), String> {
-        let source = File::open(path).map_err(|e| e.to_string())?;
+        let source = File::open(path).map_err(crate::incremental::io_at("open", path))?;
         let (archive, options) = match open_archive_file(&source)? {
             OpenArchive::Fo4(archive, options) if options.format() != fo4::Format::GNMF => (archive, options),
             inner => {
@@ -183,6 +183,18 @@ impl MountedArchive {
         }
         Ok(bytes)
     }
+}
+
+/// Unpacks members from all over the archive. The game shows leftover video memory for a texture it cannot unpack and
+/// reports nothing, so damage has to be found here.
+pub fn check_archive(path: &Path) -> Result<(), String> {
+    const SAMPLES: usize = 500;
+    let (archive, names) = MountedArchive::open(path)?;
+    for index in (0..names.len()).step_by(names.len().div_ceil(SAMPLES).max(1)) {
+        let name = &names[index].0;
+        archive.read(index as u32, name, None).map_err(|error| format!("{name}: {error}"))?;
+    }
+    Ok(())
 }
 
 fn read_range(file: &File, mut offset: u64, mut out: &mut [u8]) -> io::Result<()> {

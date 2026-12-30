@@ -299,6 +299,10 @@ fn direct_pack_memory_budget(worker_count: usize) -> usize {
         .clamp(DIRECT_PACK_BASE_MEMORY_BUDGET, DIRECT_PACK_TEXTURE_MEMORY_CAP)
 }
 
+pub(crate) fn io_at<'a>(step: &'a str, path: &'a Path) -> impl Fn(std::io::Error) -> String + 'a {
+    move |error| format!("{step} {}: {error}", path.display())
+}
+
 pub struct IncrementalFo4Writer {
     encoder: EntryEncoder,
     spill_path: PathBuf,
@@ -310,6 +314,19 @@ pub struct IncrementalFo4Writer {
     in_place_front: Option<u64>,
 }
 
+/// How many of `files` to encode before their ordered append. Every compressed payload is held until then, so the
+/// source bytes are bounded too: 256 large textures are several GB. One file always goes, whatever its size.
+fn replacing_chunk_len(files: &[(&str, &Path)]) -> usize {
+    const FILES: usize = 256;
+    const BYTES: u64 = 256 << 20;
+    let mut bytes = 0u64;
+    let fits = files.iter().take(FILES).take_while(|(_, path)| {
+        bytes += fs::metadata(path).map_or(0, |meta| meta.len());
+        bytes <= BYTES
+    });
+    fits.count().max(1)
+}
+
 impl IncrementalFo4Writer {
     pub fn new(
         spill_path: PathBuf,
@@ -318,10 +335,10 @@ impl IncrementalFo4Writer {
     ) -> PackResult<Self> {
         if let Some(parent) = spill_path.parent() {
             if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent).map_err(|e| format!("spill dir: {e}"))?;
+                fs::create_dir_all(parent).map_err(io_at("spill dir", parent))?;
             }
         }
-        let file = File::create(&spill_path).map_err(|e| format!("spill create: {e}"))?;
+        let file = File::create(&spill_path).map_err(io_at("spill create", &spill_path))?;
         let encoder = EntryEncoder::new(kind, fo4::Version::v8, settings);
         Ok(Self {
             encoder,
@@ -330,6 +347,12 @@ impl IncrementalFo4Writer {
             entries: Mutex::new(HashMap::new()),
             in_place_front: None,
         })
+    }
+
+    /// Chunks as LZ4 frames (Faster Archives) instead of zlib. Only before the first entry.
+    pub fn with_lz4_frames(mut self) -> Self {
+        self.encoder.opts.compression_format = fo4::CompressionFormat::LZ4Frame;
+        self
     }
 
     /// A writer whose spill is the final archive. Payload is appended after a front region sized for
@@ -349,7 +372,7 @@ impl IncrementalFo4Writer {
             &writer.encoder.opts,
         )?;
         let spill = writer.spill.get_mut().expect("spill mutex poisoned");
-        spill.file.set_len(front).map_err(|e| format!("archive reserve: {e}"))?;
+        spill.file.set_len(front).map_err(io_at("archive reserve", &writer.spill_path))?;
         spill
             .file
             .seek(SeekFrom::Start(front))
@@ -440,10 +463,11 @@ impl IncrementalFo4Writer {
     /// `add_file_replacing` for each file in order: reads and compression run in parallel, the
     /// spill appends keep input order, so the spill matches the serial calls byte for byte.
     pub fn add_files_replacing(&self, files: &[(&str, &Path)]) -> PackResult<Vec<bool>> {
-        // Bounds the compressed payloads held between the parallel encode and the ordered append.
-        const CHUNK: usize = 256;
         let mut added = Vec::with_capacity(files.len());
-        for chunk in files.chunks(CHUNK) {
+        let mut rest = files;
+        while !rest.is_empty() {
+            let (chunk, later) = rest.split_at(replacing_chunk_len(rest));
+            rest = later;
             let prepared = chunk
                 .par_iter()
                 .map(|(rel, path)| {
@@ -465,7 +489,7 @@ impl IncrementalFo4Writer {
             spill
                 .file
                 .write_all(&prepared.payload)
-                .map_err(|e| format!("spill write: {e}"))?;
+                .map_err(io_at("spill write", &self.spill_path))?;
             spill.len += prepared.payload.len() as u64;
             offset
         };
@@ -753,10 +777,10 @@ impl IncrementalFo4Writer {
 
         if let Some(parent) = output.parent() {
             if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent).map_err(|e| format!("output dir: {e}"))?;
+                fs::create_dir_all(parent).map_err(io_at("output dir", parent))?;
             }
         }
-        let out_file = File::create(output).map_err(|e| format!("output create: {e}"))?;
+        let out_file = File::create(output).map_err(io_at("output create", output))?;
         let mut out = BufWriter::with_capacity(DIRECT_PACK_WRITE_BUFFER, out_file);
 
         write_header(&mut out, &opts, selected.len(), string_table_offset)?;
@@ -766,11 +790,11 @@ impl IncrementalFo4Writer {
 
         // Copy stored bytes from the spill with one exact read per run of adjacent payloads (a buffered reader would refill a whole buffer
         // at every gap). `io::copy` reads straight into the `BufWriter`'s 16 MiB buffer.
-        let mut spill = File::open(&self.spill_path).map_err(|e| format!("spill open: {e}"))?;
+        let mut spill = File::open(&self.spill_path).map_err(io_at("spill open", &self.spill_path))?;
         let mut copy_run = |start: u64, len: u64| -> PackResult<()> {
             spill.seek(SeekFrom::Start(start)).map_err(|e| format!("spill seek: {e}"))?;
             let copied = std::io::copy(&mut Read::by_ref(&mut spill).take(len), &mut out)
-                .map_err(|e| format!("spill copy: {e}"))?;
+                .map_err(io_at("spill copy to", output))?;
             if copied != len {
                 return Err(format!("spill short read: expected {len} bytes, got {copied}"));
             }
@@ -794,7 +818,7 @@ impl IncrementalFo4Writer {
         for (_, name, _, _) in &records {
             write_wstring(&mut out, name)?;
         }
-        out.flush().map_err(|e| format!("output flush: {e}"))?;
+        out.flush().map_err(io_at("output flush", output))?;
         Ok(())
     }
 }
@@ -829,12 +853,12 @@ impl IncrementalFo4Writer {
             let (_, name) = make_hash_and_name(&entry.rel_backslash);
             write_wstring(&mut out, &name)?;
         }
-        out.flush().map_err(|e| format!("name table flush: {e}"))?;
+        out.flush().map_err(io_at("name table flush", &self.spill_path))?;
         drop(out);
         let end = file
             .stream_position()
             .map_err(|e| format!("name table position: {e}"))?;
-        file.set_len(end).map_err(|e| format!("archive truncate: {e}"))?;
+        file.set_len(end).map_err(io_at("archive truncate", &self.spill_path))?;
         file.seek(SeekFrom::Start(0))
             .map_err(|e| format!("header seek: {e}"))?;
         let mut out = BufWriter::new(&mut *file);
@@ -853,7 +877,7 @@ impl IncrementalFo4Writer {
                 .collect();
             write_file_record_parts(&mut out, &hash, &entry.header, &chunks, &self.encoder.opts)?;
         }
-        out.flush().map_err(|e| format!("archive flush: {e}"))?;
+        out.flush().map_err(io_at("archive flush", &self.spill_path))?;
         drop(out);
         file.seek(SeekFrom::Start(string_table_offset))
             .map_err(|e| format!("append seek: {e}"))?;
@@ -884,7 +908,7 @@ impl IncrementalFo4Writer {
         self.seal(ordered_rels)?;
         let mut spill = self.spill.lock().expect("spill mutex poisoned");
         // Programs that refuse to share a file open for writing can read the archive from here on.
-        spill.file = File::open(&self.spill_path).map_err(|e| format!("archive reopen: {e}"))?;
+        spill.file = File::open(&self.spill_path).map_err(io_at("archive reopen", &self.spill_path))?;
         fs::rename(&self.spill_path, output)
             .map_err(|e| format!("archive rename to {}: {e}", output.display()))?;
         Ok(Some(wasted))
@@ -1243,7 +1267,7 @@ pub(crate) fn pack_fo4_direct(
 ) -> PackResult<DirectPackStats> {
     if let Some(parent) = output_path.parent() {
         if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|e| format!("output dir: {e}"))?;
+            fs::create_dir_all(parent).map_err(io_at("output dir", parent))?;
         }
     }
 
@@ -1258,9 +1282,9 @@ pub(crate) fn pack_fo4_direct(
         reserved_chunk_count as u64,
         &encoder.opts,
     )?;
-    let file = File::create(output_path).map_err(|e| format!("output create: {e}"))?;
+    let file = File::create(output_path).map_err(io_at("output create", output_path))?;
     file.set_len(payload_start)
-        .map_err(|e| format!("output reserve: {e}"))?;
+        .map_err(io_at("output reserve", output_path))?;
 
     let memory_budget_bytes = direct_pack_memory_budget(crate::worker_pool::current_worker_count());
     let memory_budget = MemoryBudget::new(memory_budget_bytes as u64);
@@ -1316,7 +1340,7 @@ pub(crate) fn pack_fo4_direct(
                         let write_started = Instant::now();
                         writer
                             .write_all(&item.payload)
-                            .map_err(|e| format!("archive payload write: {e}"))?;
+                            .map_err(io_at("archive payload write", output_path))?;
                         writer_write_elapsed += write_started.elapsed();
                         payload_bytes = payload_bytes
                             .checked_add(item.payload.len() as u64)
@@ -1343,7 +1367,7 @@ pub(crate) fn pack_fo4_direct(
                     let flush_started = Instant::now();
                     writer
                         .flush()
-                        .map_err(|e| format!("archive payload flush: {e}"))?;
+                        .map_err(io_at("archive payload flush", output_path))?;
                     let writer_flush_secs = flush_started.elapsed().as_secs_f64();
                     Ok((
                         written_entries,
@@ -1482,7 +1506,7 @@ pub(crate) fn pack_fo4_direct(
             &encoder.opts,
         )?;
     }
-    file.flush().map_err(|e| format!("output flush: {e}"))?;
+    file.flush().map_err(io_at("output flush", output_path))?;
     Ok(stats)
 }
 
@@ -1686,6 +1710,52 @@ mod tests {
     }
 
     #[test]
+    fn lz4_frame_archives_match_the_oneshot_pack() {
+        let dds = PathBuf::from("data/fo4_dds_test/Fence006_1K_Roughness.dds");
+        for (kind, archive_type) in [(Fo4WriterKind::Gnrl, "fo4ogfasterarchives"), (Fo4WriterKind::Dx10, "fo4ogfasterarchivesdds")] {
+            let tmp = TestDir::new("lz4-frames");
+            let files = if archive_type.ends_with("dds") {
+                vec![(dds.clone(), "Textures/Fence006_1K_Roughness.dds".to_string())]
+            } else {
+                let text = tmp.path().join("text.txt");
+                fs::write(&text, b"hello ba2 world ".repeat(20_000)).unwrap();
+                vec![(text, "Misc/text.txt".to_string())]
+            };
+            let oneshot = tmp.path().join("oneshot.ba2");
+            oneshot_pack(&files, &oneshot, archive_type);
+            let w = IncrementalFo4Writer::new(tmp.path().join("spill.bin"), kind, CompressionSettings::default())
+                .unwrap()
+                .with_lz4_frames();
+            for (abs, rel) in &files {
+                assert!(w.add_file(rel, abs).unwrap());
+            }
+            let incr = tmp.path().join("incr.ba2");
+            let order: Vec<&str> = files.iter().map(|(_, rel)| rel.as_str()).collect();
+            w.finalize(&incr, &order).unwrap();
+
+            assert_archives_equivalent(&oneshot, &incr, &files);
+            assert!(fs::read(&incr).unwrap().windows(4).any(|w| w == [0x04, 0x22, 0x4D, 0x18]), "{archive_type}");
+        }
+    }
+
+    #[test]
+    fn a_replacing_chunk_is_bounded_by_bytes_and_takes_at_least_one_file() {
+        let tmp = TestDir::new("chunk-bytes");
+        let paths: Vec<PathBuf> = [100u64, 100, 100, 300, 1]
+            .iter()
+            .enumerate()
+            .map(|(index, mib)| {
+                let path = tmp.path().join(index.to_string());
+                fs::File::create(&path).unwrap().set_len(mib << 20).unwrap();
+                path
+            })
+            .collect();
+        let files: Vec<(&str, &Path)> = paths.iter().map(|path| ("x", path.as_path())).collect();
+        assert_eq!([0, 2, 3, 4].map(|from| replacing_chunk_len(&files[from..])), [2, 1, 1, 1]);
+        assert_eq!(replacing_chunk_len(&vec![files[4]; 300]), 256);
+    }
+
+    #[test]
     fn batched_replacing_adds_match_serial_spill_bytes() {
         let tmp = TestDir::new("batch-replace");
         let files = build_gnrl_fixture_tree(tmp.path());
@@ -1809,6 +1879,36 @@ mod tests {
             assert_archives_equivalent(&tmp.path().join("source.ba2"), &tmp.path().join("copy.ba2"), &files);
             assert!(fs::read(tmp.path().join("source.ba2")).unwrap() == fs::read(tmp.path().join("copy.ba2")).unwrap(), "{kind:?}: archive bytes differ");
         }
+    }
+
+    #[test]
+    fn an_archive_whose_data_never_reached_the_disk_is_reported() {
+        let tmp = TestDir::new("checkarchive");
+        let path = tmp.path().join("textures.ba2");
+        let rel = "Textures/Fence006_1K_Roughness.dds";
+        let dds = Path::new("data/fo4_dds_test/Fence006_1K_Roughness.dds");
+        let kind = Fo4WriterKind::Dx10;
+        let writer = IncrementalFo4Writer::new_in_place(path.clone(), kind, CompressionSettings::for_writer_kind(kind), 8, fo4::Version::v1).unwrap();
+        writer.add_file(rel, dds).unwrap();
+        writer.seal(&[rel]).unwrap();
+        drop(writer);
+        crate::archive_api::check_archive(&path).unwrap();
+
+        let mut bytes = fs::read(&path).unwrap();
+        let data = u64::from_le_bytes(bytes[48..56].try_into().unwrap()) as usize;
+        let names = u64::from_le_bytes(bytes[16..24].try_into().unwrap()) as usize;
+        bytes[data..names].fill(0);
+        fs::write(&path, &bytes).unwrap();
+        let error = crate::archive_api::check_archive(&path).unwrap_err();
+        assert!(error.contains("fence006_1k_roughness.dds"), "{error}");
+    }
+
+    #[test]
+    fn an_archive_that_cannot_be_created_is_named() {
+        let taken = tempfile::tempdir().unwrap();
+        let settings = CompressionSettings::for_writer_kind(Fo4WriterKind::Gnrl);
+        let error = IncrementalFo4Writer::new(taken.path().to_path_buf(), Fo4WriterKind::Gnrl, settings).err().unwrap();
+        assert!(error.contains(&taken.path().display().to_string()), "{error}");
     }
 
     #[test]

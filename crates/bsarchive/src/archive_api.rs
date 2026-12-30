@@ -1,5 +1,6 @@
 use crate::{
     FileFormat, Reader as _, fo4, guess_format,
+    incremental::io_at,
     pack::{self, PackEntrySpec, PackFilters},
     tes4,
 };
@@ -14,7 +15,7 @@ use std::{
 
 #[path = "mounted_archive.rs"]
 mod mounted;
-pub use mounted::{MountedArchive, StoredChunk, StoredFile};
+pub use mounted::{MountedArchive, StoredChunk, StoredFile, check_archive};
 
 pub struct ExtractEvent {
     pub archive: String,
@@ -351,8 +352,91 @@ fn prefetch<'a>(ranges: impl IntoIterator<Item = &'a [u8]>) {
 #[cfg(not(windows))]
 fn prefetch<'a>(_ranges: impl IntoIterator<Item = &'a [u8]>) {}
 
+/// Overwrites the listed members of an FO4 general BA2 with `content` in place: the archive keeps its size and every other
+/// member its bytes. Names are matched like lookups. Returns how many were replaced.
+pub fn replace_members_in_place(archive: &Path, members: &HashSet<String>, content: &[u8]) -> Result<usize, String> {
+    use crate::{CompressableFrom, fo4::{Chunk, ChunkCompressionOptions as CompressionOptions, CompressionFormat}};
+    use std::{collections::BTreeSet, io::{Seek, SeekFrom, Write}};
+    const RECORD: usize = 36;
+    let fail = |error: std::io::Error| format!("{}: {error}", archive.display());
+    let wanted: HashSet<String> = members.iter().map(|name| normalize_lookup(name)).collect();
+    let mut file = fs::OpenOptions::new().read(true).write(true).open(archive).map_err(fail)?;
+    let mut header = [0u8; 24];
+    file.read_exact(&mut header).map_err(fail)?;
+    let u32_at = |bytes: &[u8], at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"));
+    let u64_at = |bytes: &[u8], at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().expect("8 bytes"));
+    if &header[..4] != b"BTDX" || &header[8..12] != b"GNRL" {
+        return Err(format!("{}: not a general FO4 archive", archive.display()));
+    }
+    let records_at = match u32_at(&header, 4) {
+        2 => 32u64,
+        3 => 36,
+        _ => 24,
+    };
+    let mut format = CompressionFormat::Zip;
+    if records_at == 36 {
+        let mut extra = [0u8; 12];
+        file.read_exact(&mut extra).map_err(fail)?;
+        if u32_at(&extra, 8) == 3 {
+            format = CompressionFormat::LZ4;
+        }
+    }
+    let mut records = vec![0u8; u32_at(&header, 12) as usize * RECORD];
+    file.seek(SeekFrom::Start(records_at)).map_err(fail)?;
+    file.read_exact(&mut records).map_err(fail)?;
+    file.seek(SeekFrom::Start(u64_at(&header, 16))).map_err(fail)?;
+    let mut names = Vec::new();
+    file.read_to_end(&mut names).map_err(fail)?;
+
+    let mut offsets = BTreeSet::new();
+    let mut rest = names.as_slice();
+    for record in records.chunks_exact(RECORD) {
+        let name = rest
+            .split_first_chunk::<2>()
+            .and_then(|(len, tail)| tail.split_at_checked(u16::from_le_bytes(*len) as usize))
+            .ok_or_else(|| format!("{}: its name table is cut short", archive.display()))?;
+        rest = name.1;
+        if wanted.contains(&normalize_lookup(&String::from_utf8_lossy(name.0))) {
+            offsets.insert(u64_at(record, 16));
+        }
+    }
+    let mut replaced = Vec::new();
+    for (index, record) in records.chunks_exact(RECORD).enumerate() {
+        // Identical members may share their bytes, so whatever lies at a replaced offset changes with it.
+        let (offset, packed, size) = (u64_at(record, 16), u32_at(record, 24), u32_at(record, 28));
+        if !offsets.contains(&offset) || size == 0 {
+            continue;
+        }
+        let stored = if packed > 0 && content.len() > packed as usize {
+            let mut head = [0u8; 4];
+            file.seek(SeekFrom::Start(offset)).and_then(|_| file.read_exact(&mut head)).map_err(fail)?;
+            let format = if head == [0x04, 0x22, 0x4D, 0x18] { CompressionFormat::LZ4Frame } else { format };
+            let options = CompressionOptions::builder().compression_format(format).build();
+            let mut bytes = Vec::new();
+            Chunk::from_decompressed(content).compress_into(&mut bytes, &options).map_err(|error| error.to_string())?;
+            Some(bytes)
+        } else {
+            None
+        };
+        let bytes = stored.as_deref().unwrap_or(content);
+        if record[13] != 1 || bytes.len() > if packed > 0 { packed } else { size } as usize {
+            return Err(format!("{}: a member is too small to be replaced in place", archive.display()));
+        }
+        let sizes = [stored.as_ref().map_or(0, Vec::len), content.len()].map(|len| (len as u32).to_le_bytes()).concat();
+        replaced.push((records_at + (index * RECORD) as u64 + 24, sizes, offset, bytes.to_vec()));
+    }
+    for (sizes_at, sizes, offset, bytes) in &replaced {
+        for (at, part) in [(offset, bytes), (sizes_at, sizes)] {
+            file.seek(SeekFrom::Start(*at)).map_err(fail)?;
+            file.write_all(part).map_err(fail)?;
+        }
+    }
+    file.sync_all().map_err(fail)?;
+    Ok(replaced.len())
+}
+
 fn open_archive(path: &Path) -> Result<OpenArchive, String> {
-    let file = fs::File::open(path).map_err(|err| err.to_string())?;
+    let file = fs::File::open(path).map_err(io_at("open", path))?;
     open_archive_file(&file)
 }
 
@@ -594,7 +678,7 @@ pub fn extract_archive_impl(
     progress: Option<&(dyn Fn(&ExtractEvent) -> bool + Sync)>,
 ) -> Result<usize, String> {
     let opened = open_archive(archive)?;
-    fs::create_dir_all(output_dir).map_err(|err| err.to_string())?;
+    fs::create_dir_all(output_dir).map_err(io_at("output dir", output_dir))?;
     let workers = workers.max(1);
     let archive_name = archive
         .file_name()
@@ -656,7 +740,7 @@ pub fn archive_info(path: &Path) -> Result<ArchiveInfo, String> {
 }
 
 pub fn archive_entry_count(path: &Path) -> Result<usize, String> {
-    let file = fs::File::open(path).map_err(|err| err.to_string())?;
+    let file = fs::File::open(path).map_err(io_at("open", path))?;
     let mut header = Vec::with_capacity(36);
     file.take(36)
         .read_to_end(&mut header)

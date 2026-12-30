@@ -2266,7 +2266,7 @@ fn normalize_top_four(slots: &mut Vec<(usize, f32)>) {
     }
 }
 
-fn triangle_value(triangle: [u32; 3]) -> NifValue {
+pub(crate) fn triangle_value(triangle: [u32; 3]) -> NifValue {
     let mut fields = IndexMap::new();
     fields.insert("v1".into(), NifValue::UInt(triangle[0] as u64));
     fields.insert("v2".into(), NifValue::UInt(triangle[1] as u64));

@@ -135,14 +135,27 @@ pub(crate) const SKYRIM_HEAD_PART_FIT: LegacyHeadFit = LegacyHeadFit {
 };
 const SKYRIM_FACE_FRAME: [(f32, f32); 3] = [(1.0, 0.0), (1.0, -0.8818), (1.0, 120.8437)];
 
-/// Hair, beards, brows and scars ride the converted face. The bodies in the same folder meet FO4's neck where they are,
-/// and headgear is worn by FO4's own heads too.
-pub(crate) fn skyrim_head_part_fit(source_path: &std::path::Path) -> Option<&'static LegacyHeadFit> {
+/// Headgear rides the converted face too, 4% larger about the skull's middle: at its own size it lets both Skyrim's faces
+/// and FO4's slightly larger heads through.
+pub(crate) const SKYRIM_HEADGEAR_FIT: LegacyHeadFit = LegacyHeadFit {
+    head: SKYRIM_HEADGEAR_FRAME,
+    face: SKYRIM_HEADGEAR_FRAME,
+    ..SKYRIM_HEAD_PART_FIT
+};
+const SKYRIM_HEADGEAR_FRAME: [(f32, f32); 3] = [(1.04, 0.0), (1.04, -0.9418), (1.04, 120.6637)];
+
+/// Hair, beards, brows and scars take the face's own place and other wearables the headgear's, by their head weights.
+/// The naked bodies meet FO4's neck where they are, and children keep FO4's own heads.
+pub(crate) fn skyrim_head_fit(source_path: &std::path::Path, child: bool) -> Option<&'static LegacyHeadFit> {
     let path = source_path.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
-    ["character assets/hair/", "character assets/beards/", "character assets/faceparts/", "actors/dlc01/character/hair/"]
-        .iter()
-        .any(|folder| path.contains(folder))
-        .then_some(&SKYRIM_HEAD_PART_FIT)
+    let is_in = |folders: &[&str]| folders.iter().any(|folder| path.contains(folder));
+    if is_in(&["character assets/hair/", "character assets/beards/", "character assets/faceparts/", "actors/dlc01/character/hair/"]) {
+        Some(&SKYRIM_HEAD_PART_FIT)
+    } else if child || is_in(&["actors/character/character assets/"]) {
+        None
+    } else {
+        Some(&SKYRIM_HEADGEAR_FIT)
+    }
 }
 
 /// The fit a converted head-weighted mesh of `source_game` takes, so it meets that game's converted faces.

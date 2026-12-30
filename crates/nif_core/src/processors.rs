@@ -336,7 +336,7 @@ fn optimize_mesh(nif: &mut NifFile, options: &Value) -> Result<Vec<String>, Stri
     Ok(changes)
 }
 
-fn decimate(nif: &mut NifFile, options: &Value) -> Result<Vec<String>, String> {
+pub(crate) fn decimate(nif: &mut NifFile, options: &Value) -> Result<Vec<String>, String> {
     let max_error = option_f64(options, "max_error").unwrap_or(0.5) as f32;
     let ratio = option_f64(options, "ratio").unwrap_or(0.0);
     if !(max_error > 0.0) {

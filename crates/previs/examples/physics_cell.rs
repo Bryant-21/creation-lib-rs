@@ -148,8 +148,8 @@ fn main() {
                 Some(merged) if collision.nodes.len() > 1 => format!("merged ({} collision nodes)", merged.len()),
                 Some(merged) if parts(merged).iter().any(|p| p.instance.is_some()) => "merged (compound)".to_string(),
                 Some(_) => "merged".to_string(),
-                None if !is_static_layer_one_system(&collision.packfile).unwrap_or(false) => "cloned (not static layer 1)".into(),
-                None => match parse_precombine_source(&collision.packfile) {
+                None if collision.systems.iter().any(|s| !is_static_layer_one_system(&s.packfile).unwrap_or(false)) => "cloned (not static layer 1)".into(),
+                None => match parse_precombine_source(&collision.systems[0].packfile) {
                     Ok(_) if collision.nodes.len() != 1 => format!("cloned fallback: {} collision nodes", collision.nodes.len()),
                     Ok(_) => "cloned (BSXFlags 0x40)".into(),
                     Err(error) => format!("cloned fallback: {error}"),

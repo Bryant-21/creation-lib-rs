@@ -1086,6 +1086,27 @@ mod tests {
         objects
     }
 
+    /// Every box cut keeps empty margins on its three high sides, so cutting them all off nests far past the 32-bit
+    /// slot path.
+    #[test]
+    fn a_large_scene_with_nested_empty_margins_fits_the_slot_path() {
+        const TILES: u32 = 64;
+        let mut max = [TILES; 3];
+        let mut targets = vec![([8.0; 3], 32.0)];
+        while max.iter().any(|&m| m > 2) {
+            max = max.map(|m| if m > 2 { m - 1 } else { m });
+            targets.push((max.map(|m| m as f32 * GRID - 64.0), 32.0));
+            let longest = (0..3).max_by_key(|&a| max[a]).unwrap();
+            max[longest] = max[longest].next_power_of_two() / 2;
+        }
+        let occluders = targets
+            .iter()
+            .map(|&([x, y, z], size)| quad_z(z, [x, x + size], [y, y + size]))
+            .collect();
+        let model = solve(&scene([TILES as f32 * GRID; 3], occluders, &targets), &SolveParams::default()).unwrap();
+        validate(&build_from_model(&model).unwrap()).unwrap();
+    }
+
     fn check_model_tome(model: &VisModel) {
         let tome = build_from_model(model).unwrap();
         validate(&tome).unwrap();

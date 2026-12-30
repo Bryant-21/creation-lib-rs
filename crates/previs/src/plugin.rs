@@ -45,7 +45,7 @@ pub struct Plugin {
     data: Mmap,
     pub masters: Vec<String>,
     records: FxHashMap<u32, RecordRef>,
-    record_order: Vec<u32>,
+    pub(crate) record_order: Vec<u32>,
     pub cells: FxHashMap<u32, CellTopology>,
     /// World FormID to its exterior-block CELL FormIDs in file order; the
     /// world's persistent CELL is excluded.

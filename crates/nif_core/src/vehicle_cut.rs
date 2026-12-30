@@ -17,6 +17,8 @@ use crate::operations::collision::{CollisionParams, ShapeType, generate_collisio
 use crate::operations::copy::copy_blocks;
 use crate::schema::SCHEMA;
 
+mod assembly;
+pub use assembly::{Assembly, thin};
 mod surfaces;
 pub use surfaces::{Cover, Surface, Surfaces, add_surfaces};
 mod wreck;
@@ -120,6 +122,10 @@ pub struct Spec {
     /// Boxes as `drop`'s, whose pieces go even from a part that holds them (`drop` only takes them off the body).
     #[serde(default)]
     pub drop_held: Vec<[f64; 6]>,
+    /// Shape -> boxes as `drop`'s for that shape alone, whose pieces go before the repairs (a loose hose that hangs
+    /// across parts of other shapes).
+    #[serde(default)]
+    pub drop_shapes: HashMap<String, Vec<[f64; 6]>>,
     #[serde(default)]
     pub wheel_copies: HashMap<String, String>,
     #[serde(default)]
@@ -153,6 +159,9 @@ pub struct Spec {
     /// The wheel wells' doors, closed ([`Cover`]).
     #[serde(default)]
     pub covers: IndexMap<String, Cover>,
+    /// The source and the extras are a ship's modules ([`Assembly`]).
+    #[serde(default)]
+    pub assembly: Option<Assembly>,
     #[serde(default)]
     pub wreck: Option<Wreck>,
     #[serde(flatten)]
@@ -280,17 +289,32 @@ pub struct PlacedExtra {
     pub roll: f64,
     #[serde(default)]
     pub yaw: f64,
+    /// A placed reference's own rotation (its DATA, in degrees), in place of `roll` and `yaw`.
+    #[serde(default)]
+    pub angle: Option<[f64; 3]>,
     #[serde(default)]
     pub scale: Option<f64>,
+    /// With the spec's `assembly`: part -> words; a shape whose name or material has one goes to that part, the rest to the body.
+    #[serde(default)]
+    pub parts: IndexMap<String, Vec<String>>,
 }
 
 impl PlacedExtra {
     fn lends(&self) -> bool {
-        !self.take.is_empty() || self.roll != 0.0 || self.yaw != 0.0 || self.scale.is_some()
+        !self.take.is_empty() || self.roll != 0.0 || self.yaw != 0.0 || self.angle.is_some() || self.scale.is_some()
     }
 
     /// The turn about +Z after the one about +X, applied as `rotation * p`.
     fn rotation(&self) -> [[f64; 3]; 3] {
+        if let Some([x, y, z]) = self.angle {
+            // The game turns a reference clockwise, about Z first and X last.
+            let ([sx, cx], [sy, cy], [sz, cz]) = ([x, y, z]).map(|a| [(-a).to_radians().sin(), (-a).to_radians().cos()]).into();
+            return [
+                [cy * cz, -cy * sz, sy],
+                [cx * sz + sx * sy * cz, cx * cz - sx * sy * sz, -sx * cy],
+                [sx * sz - cx * sy * cz, sx * cz + cx * sy * sz, cx * cy],
+            ];
+        }
         let (sin, cos) = self.yaw.to_radians().sin_cos();
         let (sr, cr) = self.roll.to_radians().sin_cos();
         [[cos, -sin * cr, sin * sr], [sin, cos * cr, -cos * sr], [0.0, sr, cr]]
@@ -475,6 +499,8 @@ fn prepare(source: &[u8], extras: &[Vec<u8>], spec: &Spec) -> Result<NifFile, St
     }
     let mut nif = load(source)?;
     if spec.roll != 0.0 {
+        // A controller manager keeps the level's bake off every node, so what goes is gone before it.
+        remove_named(&mut nif, spec);
         level(&mut nif, spec)?;
     }
     for (bytes, entry) in extras.iter().zip(&spec.extra) {
@@ -514,12 +540,7 @@ fn prepare(source: &[u8], extras: &[Vec<u8>], spec: &Spec) -> Result<NifFile, St
         }
     }
 
-    let listed = tree(&nif);
-    let mut doomed = Vec::new();
-    for &root in &listed.roots {
-        mark_removed(&nif, &listed, root, false, &spec.remove, &mut doomed);
-    }
-    remove(&mut nif, &doomed);
+    remove_named(&mut nif, spec);
     unskin(&mut nif)?;
     bake(&mut nif);
     turn(&mut nif, spec)?;
@@ -535,6 +556,9 @@ fn prepare(source: &[u8], extras: &[Vec<u8>], spec: &Spec) -> Result<NifFile, St
 }
 
 pub fn cut(source: &[u8], extras: &[Vec<u8>], spec: &Spec) -> Result<Cut, String> {
+    if let Some(plan) = &spec.assembly {
+        return assembly::join(source, extras, spec, plan);
+    }
     let mut nif = prepare(source, extras, spec)?;
     let baked = nif.clone();
 
@@ -886,7 +910,7 @@ fn brake_lens_triangles(vertices: &[[f64; 3]], normals: &[f64], uvs: &[[f64; 2]]
 /// The spec's `mirror` and `round` on every shape of the baked model. A shape they change keeps
 /// only the vertices its triangles use, as the chassis body is fitted to all of them.
 fn repair(nif: &mut NifFile, spec: &Spec) {
-    if spec.mirror.is_none() && spec.round.is_empty() {
+    if spec.mirror.is_none() && spec.round.is_empty() && spec.drop_shapes.is_empty() {
         return;
     }
     let shapes: Vec<usize> = tree(nif).order.into_iter().filter(|&id| nif.blocks[id].type_name.ends_with("TriShape")).collect();
@@ -896,6 +920,11 @@ fn repair(nif: &mut NifFile, spec: &Spec) {
         let mut faces = triangles(block);
         let size = vertex_bytes(block, vertices.len(), faces.len());
         let before = faces.clone();
+        if let Some(boxes) = spec.drop_shapes.get(name(block)) {
+            let at: Vec<[f64; 3]> = vertices.iter().map(|vertex| position(vertex).unwrap_or_default()).collect();
+            let kept = pieces(&at, &faces).into_iter().filter(|piece| !piece.iter().all(|&t| faces[t].iter().all(|&i| in_boxes(boxes, at[i]))));
+            faces = kept.flatten().map(|t| faces[t]).collect();
+        }
         if let Some(mirror) = &spec.mirror {
             let boxes = mirror.shape_boxes.get(name(block)).unwrap_or(&mirror.boxes);
             faces = mirrored(&mut vertices, &faces, mirror.plane, boxes);
@@ -1607,6 +1636,12 @@ fn collide(nif: &mut NifFile, spec: &Spec) -> Result<(), String> {
 
 /// Gives `part`'s node (at `at`) a body of its own, beside the chassis' in the root's physics system.
 fn solidify(nif: &mut NifFile, part: &str, at: [f64; 3], boxes: &[[f64; 6]]) -> Result<(), String> {
+    let node = name_ids(nif)[part];
+    box_bodies(nif, node, part, at, boxes)
+}
+
+/// A keyframed body on `node`, one convex piece a box.
+fn box_bodies(nif: &mut NifFile, node: usize, part: &str, at: [f64; 3], boxes: &[[f64; 6]]) -> Result<(), String> {
     let label = format!("{part}:solid");
     // The generator fits one hull a source shape, so each box is a loose shape for the fit, in the node's frame.
     let shapes = boxes.iter().map(|region| {
@@ -1615,7 +1650,6 @@ fn solidify(nif: &mut NifFile, part: &str, at: [f64; 3], boxes: &[[f64; 6]]) -> 
         nif.add_block("BSTriShape", Some(fields.map(|(key, value)| (key.to_string(), value)).into()))
     });
     let shapes = shapes.collect();
-    let node = name_ids(nif)[part];
     let params = CollisionParams {
         shape_type: ShapeType::ConvexHull,
         source_block_ids: Some(shapes),
@@ -1743,6 +1777,15 @@ fn bake(nif: &mut NifFile) {
 fn named(nif: &NifFile) -> Result<(), String> {
     let unnamed = tree(nif).order.into_iter().filter(|&id| nif.blocks[id].type_name.ends_with("TriShape") && name(&nif.blocks[id]).is_empty()).count();
     if unnamed == 0 { Ok(()) } else { Err(format!("{unnamed} shape(s) have no name: the cut finds shapes by name, so name each one")) }
+}
+
+fn remove_named(nif: &mut NifFile, spec: &Spec) {
+    let listed = tree(nif);
+    let mut doomed = Vec::new();
+    for &root in &listed.roots {
+        mark_removed(nif, &listed, root, false, &spec.remove, &mut doomed);
+    }
+    remove(nif, &doomed);
 }
 
 fn mark_removed(nif: &NifFile, listed: &Tree, id: usize, hit: bool, remove: &[String], doomed: &mut Vec<usize>) {

@@ -861,3 +861,66 @@ fn picks_take_the_painted_triangles() {
     let cut = cut(&fused_model(), &[], &spec).unwrap();
     assert_eq!(cut.parts, [("Cushion".to_string(), 2), ("WheelF".to_string(), 12), ("WheelR".to_string(), 12), ("Seat".to_string(), 10)]);
 }
+
+/// Two modules of a ship: a turned one joins the hull past half-float range with its gear on a node of its own, its decals left out.
+#[test]
+fn an_assembly_joins_turned_modules_and_hangs_their_parts() {
+    let module = model(&[("Plate", &[([10.0, 0.0, 0.0], [1.0; 3])]), ("Leg", &[([0.0, 20.0, 0.0], [2.0; 3])]), ("Decal", &[([0.0; 3], [3.0; 3])])]);
+    let spec = Spec::parse(
+        r#"{"source": "meshes/Test/Hull.nif", "output": "meshes/Test/Ship.nif", "yaw": 0, "hull": [],
+            "extra": [{"source": "meshes/Test/Module.nif", "at": [3000, 0, 0], "angle": [0, 0, 90], "parts": {"Gear1": ["leg"]}},
+                      {"source": "meshes/Test/Module.nif", "at": [0, 500, 0], "parts": {"Gear2": [""]}}],
+            "assembly": {"ratio": 0.9, "max_error": 0.001, "skip": ["decal"], "parts": {"Gear1": [3000, 0, 0], "Gear2": [0, 500, 0]}, "folded": {"Gear1": [0, 0.70710678, 0, 0.70710678]}, "hidden": ["Gear1"],
+                         "hull": [[-50, 50, -20, 20, 0, 40], [2900, 3100, -50, 50, 0, 40]]},
+            "nodes": {"Muzzle": {"at": [0, 60, 30]}}}"#,
+    )
+    .unwrap();
+    let thinned = |module: &[u8]| thin(module, 0.9, 0.001).unwrap();
+    let cut = cut(&thinned(&fused_model()), &[thinned(&module), thinned(&module)], &spec).unwrap();
+    assert_eq!(cut.parts, [("Gear1".to_string(), 12), ("Gear2".to_string(), 24)], "a part that is a whole module leaves its decal out too");
+
+    let nif = load(&cut.bytes).unwrap();
+    let ids = name_ids(&nif);
+    let shapes = nif.blocks.iter().filter(|b| b.type_name == "BSTriShape").count();
+    assert_eq!(shapes, 3, "the hull and the plate are one shape, each gear its own");
+    let body = positions(&nif.blocks[ids["Body:0"]].vertex_data(), "Body:0").unwrap();
+    // A reference turned 90 degrees faces +X, so the plate at the module's +X lands at -Y.
+    assert!(body.iter().any(|p| dist(*p, [3001.0, -9.0, 1.0]) < 0.01), "{body:?}");
+    let gear = &nif.blocks[ids["Gear1"]];
+    assert_eq!(vec3(gear.get_field("Translation")), Some([3000.0, 0.0, 0.0]));
+    assert_eq!(gear.get_field("Flags").map_or(0, NifValue::as_i64) & 1, 1);
+    let Some(NifValue::Struct(turn)) = gear.get_field("Rotation") else { panic!("no rotation") };
+    assert!((value_f64(turn.get("m31")).unwrap() - 1.0).abs() < 1e-5, "turned about Y, up faces +X: {turn:?}");
+    let leg = positions(&nif.blocks[children(gear)[0] as usize].vertex_data(), "leg").unwrap();
+    assert!(leg.iter().all(|p| dist(*p, [20.0, 0.0, 0.0]) < 4.0), "{leg:?}");
+    assert!(ids.contains_key("Muzzle"));
+    assert_eq!(body_pieces(&nif, 0).1.len(), 2);
+}
+
+/// A controller manager keeps the bake off the nodes, so one that goes must go before the source is levelled.
+#[test]
+fn roll_carries_a_moved_node_whose_controller_goes() {
+    let mut nif = load(&under_collision_node(&model(&[("Body", &FUSED[..1])]), [0.0, 0.0, 30.0])).unwrap();
+    let manager = nif.add_block("NiControllerManager", Some(IndexMap::from([("Target".to_string(), NifValue::Ref(0))])));
+    nif.blocks[0].set_field("Controller", NifValue::Ref(manager as i32));
+    let source = to_bytes(&mut nif).unwrap();
+    let spec = |remove: &str| Spec::parse(&format!(r#"{{"source": "a", "output": "b", "roll": 90, "yaw": 90, "remove": [{remove}], "hull": ["Body"]}}"#)).unwrap();
+    let body = |source: &[u8], spec: &Spec| {
+        let nif = load(&cut(source, &[], spec).unwrap().bytes).unwrap();
+        positions(&nif.blocks[name_ids(&nif)["Body"]].vertex_data(), "Body").unwrap()
+    };
+    let plain = body(&model(&[("Body", &FUSED[..1])]), &spec(""));
+    for (p, q) in body(&source, &spec(r#""NiControllerManager""#)).iter().zip(&plain) {
+        assert!((0..3).all(|k| (p[k] - q[k]).abs() < 0.05), "{p:?} {q:?}");
+    }
+}
+
+#[test]
+fn drop_shapes_takes_whole_pieces_of_that_shape_only() {
+    let boxes = [([0.0, 0.0, 50.0], [2.0, 2.0, 2.0]), ([0.0, 30.0, 50.0], [2.0, 2.0, 2.0])];
+    let source = model(&[("Body", &boxes), ("Hose", &boxes)]);
+    let spec = Spec::parse(r#"{"source": "a", "output": "b", "yaw": 0, "drop_shapes": {"Hose": [[-3, 3, -3, 28.5, 40, 60]]}, "hull": ["Body"]}"#).unwrap();
+    let nif = load(&cut(&source, &[], &spec).unwrap().bytes).unwrap();
+    let count = |name: &str| triangles(&nif.blocks[name_ids(&nif)[name]]).len();
+    assert_eq!((count("Body"), count("Hose")), (24, 12));
+}

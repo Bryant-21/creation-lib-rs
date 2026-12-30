@@ -6,10 +6,11 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use crate::assets::AssetResolver;
+use crate::eligibility::{Eligibility, TargetSpace};
 use crate::error::{PrevisError, Result};
 use crate::metadata::CellMetadata;
 use crate::precombine_stage::XcriEntry;
-use crate::previs::{self, ClusterPlan, Context, ModelCache, PlannedReference};
+use crate::previs::{self, ClusterPlan, Context, ModelCache, PlannedReference, WorkingSet};
 use crate::records::{self, ReferencePolicy};
 use crate::scene::{SceneBuilder, SceneSink, TeeSink, exterior_volume};
 use crate::jobs::{Cluster, LocalJobs, StageJobs};
@@ -33,6 +34,9 @@ pub struct PlanRequest {
     pub interiors: bool,
     #[serde(default)]
     pub accept_reference_layer: bool,
+    /// Make gates of outdoor doors: closed, they hide the street behind them.
+    #[serde(default)]
+    pub outdoor_gates: bool,
     /// Keep CK's 4096-unit cull distance on models under 100 units. Off by
     /// default: it hides small precombined parts of larger piles (a crate
     /// stacked on a pallet) from 4096 units away, indoors and out.
@@ -66,7 +70,7 @@ pub struct PlanRequest {
     pub read_from: Option<PathBuf>,
 }
 
-/// shortcut: clusters without a bounded interior volume retain the old allowance; size exterior
+/// shortcut: exterior clusters, and interiors nothing can be planned for, reserve this fixed amount; size exterior
 /// geometry separately when its sparse occupancy can be estimated before planning.
 const CLUSTER_JOB_BYTES: u64 = 768 << 20;
 const MODEL_CACHE_BYTES: u64 = 1 << 30;
@@ -116,6 +120,7 @@ pub struct Stamp {
     pub world: String,
     pub grid: (i32, i32),
     pub cells: Vec<CellEntry>,
+    pub non_parity: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -277,14 +282,16 @@ fn cluster_root(value: i32) -> i32 {
 
 enum Target {
     Exterior { world: u32, world_name: String, x: i32, y: i32 },
-    Interior { cell: u32, region: Option<Aabb> },
+    Interior { cell: u32, working: Option<WorkingSet> },
 }
 
 type TargetResult = std::result::Result<Target, (Option<String>, String)>;
 
 fn cluster_working_bytes(target: &TargetResult) -> u64 {
-    let Ok(Target::Interior { region: Some(bounds), .. }) = target else { return CLUSTER_JOB_BYTES };
-    crate::umbra_solve::estimated_working_bytes(*bounds, &SolveParams::default())
+    match target {
+        Ok(Target::Interior { working: Some(working), .. }) => working.bytes,
+        _ => CLUSTER_JOB_BYTES,
+    }
 }
 
 pub fn plan(request: &PlanRequest) -> Result<PlanReport> {
@@ -320,12 +327,15 @@ fn plan_with_estimate(
     let started = Instant::now();
     let cache_permit = jobs.budget.hold_resident(MODEL_CACHE_BYTES);
     let models = ModelCache::with_budget(MODEL_CACHE_BYTES as usize);
+    let eligibility = Eligibility::build(&TargetSpace::new(&load_order));
     let context = Context {
         load_order: &load_order,
         assets: &assets,
         models: &models,
+        eligibility: &eligibility,
         policy: ReferencePolicy {
             accept_layer: request.accept_reference_layer,
+            outdoor_gates: request.outdoor_gates,
         },
         small_model_cull: request.small_model_cull,
     };
@@ -379,13 +389,16 @@ fn plan_with_estimate(
         }
     }
     if request.interiors {
+        let mut interiors = Vec::new();
         for cell in plugin.records_of(b"CELL") {
             let is_interior = plugin.cells.get(&cell.form_id).is_none_or(|t| t.world.is_none())
                 && records::cell_details(plugin, &cell).is_ok_and(|c| c.interior);
             if is_interior && is_listed(cell.form_id) {
-                targets.push(Ok(Target::Interior { cell: cell.form_id, region: previs::interior_working_region(&context, cell.form_id) }));
+                interiors.push((cell.form_id, format!("size|{}|{:08X}", plugin.name, cell.form_id)));
             }
         }
+        let size = |cell: u32, _: &JobCx<'_>| Ok(Target::Interior { cell, working: previs::interior_working_set(&context, cell, CLUSTER_JOB_BYTES) });
+        targets.extend(jobs.run::<Cluster, _, _>(interiors, |_| CLUSTER_JOB_BYTES, &size, &|| {})?);
     }
 
     timing.enumerate_seconds = started.elapsed().as_secs_f64();
@@ -402,9 +415,9 @@ fn plan_with_estimate(
                     timing.world = Some(world_name.clone());
                     timing.grid = Some((*x, *y));
                 }
-                Ok(Target::Interior { cell, region }) => {
+                Ok(Target::Interior { cell, working }) => {
                     timing.cell = Some(*cell);
-                    timing.working_region = region.map(|bounds| [bounds.min, bounds.max]);
+                    timing.working_region = working.map(|working| [working.region.min, working.region.max]);
                 }
                 Err((world, _)) => timing.world = world.clone(),
             }
@@ -564,6 +577,7 @@ fn finish(request: &PlanRequest, cx: &JobCx<'_>, plugin: &crate::plugin::Plugin,
                 world,
                 grid,
                 cells: cell_entries(plan.cells),
+                non_parity: plan.non_parity,
             }),
             _ => Outcome::Nothing,
         };

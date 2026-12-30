@@ -14,6 +14,7 @@ use std::path::PathBuf;
 
 use previs_native::assets::AssetResolver;
 use previs_native::plugin::LoadOrder;
+use previs_native::eligibility::{Eligibility, TargetSpace};
 use previs_native::previs::{self, ClusterPlan, Context, ModelCache};
 use previs_native::records::{self, ReferencePolicy};
 use previs_native::scene::{Scene, SceneBuilder, SceneSink, TeeSink, exterior_volume};
@@ -46,11 +47,13 @@ fn plan(args: &[String], params: &SolveParams) -> (Occupancy, Aabb, Reach) {
     }
     let assets = AssetResolver::new(vec![mod_root.join("data"), extracted], &archives).unwrap();
     let models = ModelCache::default();
+    let eligibility = Eligibility::build(&TargetSpace::new(&load_order));
     let context = Context {
         load_order: &load_order,
         assets: &assets,
         models: &models,
-        policy: ReferencePolicy { accept_layer: false },
+        eligibility: &eligibility,
+        policy: ReferencePolicy::default(),
         small_model_cull: true,
     };
     let target = load_order.target();
